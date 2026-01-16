@@ -1,0 +1,151 @@
+{% extends 'explorer/base.html' %}
+
+{% block title %}Dashboard - SQS Explorer{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <!-- Header -->
+    <div class="page-header">
+        <h1>Dashboard</h1>
+        <a href="{% url 'add_connection' %}" class="btn btn-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="16" />
+                <line x1="8" y1="12" x2="16" y2="12" />
+            </svg>
+            Add Connection
+        </a>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ total_connections }}</span>
+                <span class="stat-label">Connections</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ total_queues }}</span>
+                <span class="stat-label">Total Queues</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ total_messages }}</span>
+                <span class="stat-label">Messages</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ total_dlqs }}</span>
+                <span class="stat-label">Dead Letter Queues</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Connections List -->
+    <div class="section">
+        <h2 class="section-title">AWS Connections</h2>
+
+        {% if connections %}
+        <div class="connections-grid">
+            {% for conn in connections %}
+            <div class="connection-card {% if conn.status == 'error' %}connection-error{% endif %}">
+                <div class="connection-header">
+                    <div class="connection-info">
+                        <h3 class="connection-name">{{ conn.name }}</h3>
+                        <span class="connection-region">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="12" r="10" />
+                                <line x1="2" y1="12" x2="22" y2="12" />
+                                <path
+                                    d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                            </svg>
+                            {{ conn.region }}
+                        </span>
+                    </div>
+                    <div class="connection-status">
+                        {% if conn.status == 'connected' %}
+                        <span class="status-badge status-connected">Connected</span>
+                        {% else %}
+                        <span class="status-badge status-error">Error</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                {% if conn.status == 'connected' %}
+                <div class="connection-stats">
+                    <div class="conn-stat">
+                        <span class="conn-stat-value">{{ conn.summary.total_queues }}</span>
+                        <span class="conn-stat-label">Queues</span>
+                    </div>
+                    <div class="conn-stat">
+                        <span class="conn-stat-value">{{ conn.summary.total_messages }}</span>
+                        <span class="conn-stat-label">Messages</span>
+                    </div>
+                    <div class="conn-stat">
+                        <span class="conn-stat-value">{{ conn.summary.total_in_flight }}</span>
+                        <span class="conn-stat-label">In Flight</span>
+                    </div>
+                    <div class="conn-stat">
+                        <span class="conn-stat-value">{{ conn.summary.dlq_count }}</span>
+                        <span class="conn-stat-label">DLQs</span>
+                    </div>
+                </div>
+
+                {% if conn.queues %}
+                <div class="queue-preview">
+                    <h4>Recent Queues</h4>
+                    <ul class="queue-preview-list">
+                        {% for queue in conn.queues %}
+                        <li>
+                            <a
+                                href="{% url 'queue_details' connection_id=conn.id queue_url_encoded=queue.queue_url|urlencode %}">
+                                {% if queue.is_fifo %}
+                                <span class="queue-type-badge fifo">FIFO</span>
+                                {% elif queue.is_dlq %}
+                                <span class="queue-type-badge dlq">DLQ</span>
+                                {% endif %}
+                                {{ queue.queue_name }}
+                                <span class="queue-msg-count">{{ queue.messages_available }} msgs</span>
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+                {% else %}
+                <div class="connection-error-msg">
+                    <p>{{ conn.error }}</p>
+                </div>
+                {% endif %}
+
+                <div class="connection-actions">
+                    {% if conn.status == 'connected' %}
+                    <a href="{% url 'queue_list' connection_id=conn.id %}" class="btn btn-secondary btn-sm">View All
+                        Queues</a>
+                    {% endif %}
+                    <form action="{% url 'remove_connection' connection_id=conn.id %}" method="post" class="inline-form"
+                        onsubmit="return confirm('Remove this connection?')">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                    </form>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+            </svg>
+            <h3>No Connections Yet</h3>
+            <p>Add your first AWS connection to start exploring SQS queues.</p>
+            <a href="{% url 'add_connection' %}" class="btn btn-primary">Add Connection</a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

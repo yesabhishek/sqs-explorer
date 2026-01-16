@@ -1,0 +1,453 @@
+{% extends 'explorer/base.html' %}
+
+{% block title %}{{ queue.queue_name }} - SQS Explorer{% endblock %}
+
+{% block content %}
+<div class="queue-details-page">
+    <div class="page-header">
+        <div class="header-left">
+            <a href="{% url 'queue_list' connection_id=connection_id %}" class="back-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="19" y1="12" x2="5" y2="12" />
+                    <polyline points="12 19 5 12 12 5" />
+                </svg>
+                Back to Queues
+            </a>
+            <h1>
+                {% if queue.is_dlq %}
+                <span class="dlq-icon">⚠</span>
+                {% endif %}
+                {{ queue.queue_name }}
+            </h1>
+            <div class="queue-badges">
+                {% if queue.is_fifo %}
+                <span class="queue-type-badge fifo large">FIFO</span>
+                {% else %}
+                <span class="queue-type-badge standard large">Standard</span>
+                {% endif %}
+                {% if queue.is_dlq %}
+                <span class="queue-type-badge dlq large">Dead Letter Queue</span>
+                {% endif %}
+            </div>
+        </div>
+        <button class="btn btn-secondary" id="refresh-btn" onclick="refreshQueue()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            </svg>
+            Refresh
+        </button>
+    </div>
+
+    <!-- Message Stats -->
+    <div class="message-stats">
+        <div class="stat-block available">
+            <div class="stat-value" id="stat-available">{{ queue.messages_available }}</div>
+            <div class="stat-label">Available</div>
+        </div>
+        <div class="stat-block in-flight">
+            <div class="stat-value" id="stat-in-flight">{{ queue.messages_in_flight }}</div>
+            <div class="stat-label">In Flight</div>
+        </div>
+        <div class="stat-block delayed">
+            <div class="stat-value" id="stat-delayed">{{ queue.messages_delayed }}</div>
+            <div class="stat-label">Delayed</div>
+        </div>
+    </div>
+
+    <div class="details-grid">
+        <!-- Queue Attributes -->
+        <div class="detail-card">
+            <h2 class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3" />
+                    <path
+                        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+                Queue Configuration
+            </h2>
+            <div class="attributes-list">
+                <div class="attribute">
+                    <span class="attr-label">Visibility Timeout</span>
+                    <span class="attr-value">{{ queue.visibility_timeout }} seconds</span>
+                </div>
+                <div class="attribute">
+                    <span class="attr-label">Message Retention</span>
+                    <span class="attr-value">{{ queue.message_retention_period|floatformat:0 }} seconds
+                        ({% widthratio queue.message_retention_period 86400 1 %} days)</span>
+                </div>
+                <div class="attribute">
+                    <span class="attr-label">Max Message Size</span>
+                    <span class="attr-value">{{ queue.max_message_size|floatformat:0 }} bytes (
+                        {% widthratio queue.max_message_size 1024 1 %} KB)</span>
+                </div>
+                <div class="attribute">
+                    <span class="attr-label">Delivery Delay</span>
+                    <span class="attr-value">{{ queue.delay_seconds }} seconds</span>
+                </div>
+                <div class="attribute">
+                    <span class="attr-label">Receive Wait Time</span>
+                    <span class="attr-value">{{ queue.receive_message_wait_time }} seconds</span>
+                </div>
+                <div class="attribute">
+                    <span class="attr-label">Queue ARN</span>
+                    <span class="attr-value code">{{ queue.queue_arn }}</span>
+                </div>
+                <div class="attribute">
+                    <span class="attr-label">Queue URL</span>
+                    <span class="attr-value code">{{ queue.queue_url }}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- DLQ Configuration -->
+        <div class="detail-card {% if dlq_info.has_dlq %}has-dlq{% endif %}">
+            <h2 class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path
+                        d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                    <line x1="12" y1="9" x2="12" y2="13" />
+                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+                Dead Letter Queue
+            </h2>
+
+            {% if dlq_info.has_dlq %}
+            <div class="dlq-info">
+                <div class="dlq-status connected">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="9 11 12 14 22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                    </svg>
+                    DLQ Configured
+                </div>
+                <div class="attributes-list">
+                    <div class="attribute">
+                        <span class="attr-label">Max Receive Count</span>
+                        <span class="attr-value">{{ dlq_info.max_receive_count }}</span>
+                    </div>
+                    {% if dlq_info.dlq %}
+                    <div class="attribute">
+                        <span class="attr-label">DLQ Name</span>
+                        <span class="attr-value">
+                            <a
+                                href="{% url 'queue_details' connection_id=connection_id queue_url_encoded=dlq_info.dlq_url|urlencode %}">
+                                {{ dlq_info.dlq.queue_name }}
+                            </a>
+                        </span>
+                    </div>
+                    <div class="attribute">
+                        <span class="attr-label">DLQ Messages</span>
+                        <span class="attr-value {% if dlq_info.dlq.messages_available > 0 %}warning{% endif %}">
+                            {{ dlq_info.dlq.messages_available }}
+                        </span>
+                    </div>
+                    {% else %}
+                    <div class="attribute">
+                        <span class="attr-label">DLQ ARN</span>
+                        <span class="attr-value code">{{ dlq_info.dlq_arn }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <div class="dlq-info">
+                <div class="dlq-status not-configured">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10" />
+                        <line x1="15" y1="9" x2="9" y2="15" />
+                        <line x1="9" y1="9" x2="15" y2="15" />
+                    </svg>
+                    No DLQ Configured
+                </div>
+                <p class="dlq-hint">Messages that fail processing will remain in this queue until they expire.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Messages Section -->
+    <div class="section">
+        <h2 class="section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            Messages
+            <span class="count-badge" id="message-count">{{ sqs_messages|length }}</span>
+            <span class="info-hint">(Peek - messages remain in queue)</span>
+        </h2>
+
+        <div id="messages-container">
+            {% if sqs_messages %}
+            <div class="messages-list">
+                {% for msg in sqs_messages %}
+                <div class="message-card" data-message-id="{{ msg.message_id }}">
+                    <div class="message-header" onclick="toggleMessageBody(this.parentElement)">
+                        <div class="message-info">
+                            <div class="message-id-row">
+                                <span class="message-id-label">Message ID</span>
+                                <code class="message-id-value">{{ msg.message_id }}</code>
+                            </div>
+                            <div class="message-metadata">
+                                {% if msg.sent_timestamp %}
+                                <span class="meta-item" title="Sent Time">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <circle cx="12" cy="12" r="10" />
+                                        <polyline points="12 6 12 12 16 14" />
+                                    </svg>
+                                    <span class="timestamp" data-timestamp="{{ msg.sent_timestamp }}"></span>
+                                </span>
+                                {% endif %}
+                                {% if msg.approximate_receive_count %}
+                                <span class="meta-item" title="Receive Count">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <polyline points="23 4 23 10 17 10" />
+                                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                                    </svg>
+                                    {{ msg.approximate_receive_count }}x received
+                                </span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="message-actions">
+                            <span class="expand-icon" title="Expand/Collapse">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="6 9 12 15 18 9" />
+                                </svg>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="message-preview" onclick="toggleMessageBody(this.parentElement)">
+                        <code>{{ msg.body_preview }}</code>
+                    </div>
+
+                    <div class="message-body" style="display: none;">
+                        <div class="body-toolbar">
+                            <span class="body-label">Message Body</span>
+                            <button type="button" class="copy-btn" onclick="copyMessageBody(event, this)"
+                                title="Copy to clipboard">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                </svg>
+                                Copy
+                            </button>
+                        </div>
+                        <div class="body-content">
+                            <pre class="message-json"
+                                data-raw="{{ msg.body|escapejs }}"><code>{{ msg.body }}</code></pre>
+                        </div>
+
+                        {% if msg.message_attributes %}
+                        <div class="message-attributes-section">
+                            <div class="attributes-header">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <line x1="4" y1="21" x2="4" y2="14" />
+                                    <line x1="4" y1="10" x2="4" y2="3" />
+                                    <line x1="12" y1="21" x2="12" y2="12" />
+                                    <line x1="12" y1="8" x2="12" y2="3" />
+                                    <line x1="20" y1="21" x2="20" y2="16" />
+                                    <line x1="20" y1="12" x2="20" y2="3" />
+                                </svg>
+                                Message Attributes
+                            </div>
+                            <div class="attributes-grid">
+                                {% for key, value in msg.message_attributes.items %}
+                                <div class="attribute-item">
+                                    <span class="attr-key">{{ key }}</span>
+                                    <span class="attr-val">{{ value.StringValue|default:value.BinaryValue|default:'-'
+                                        }}</span>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <div class="message-details-section">
+                            <div class="detail-row">
+                                <span class="detail-label">MD5 of Body</span>
+                                <code class="detail-value">{{ msg.md5_of_body }}</code>
+                            </div>
+                            {% if msg.sender_id %}
+                            <div class="detail-row">
+                                <span class="detail-label">Sender ID</span>
+                                <code class="detail-value">{{ msg.sender_id }}</code>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state small">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                <p>No messages in queue</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Toggle message expansion
+    function toggleMessageBody(card) {
+        const body = card.querySelector('.message-body');
+        const preview = card.querySelector('.message-preview');
+
+        if (body.style.display === 'none') {
+            body.style.display = 'block';
+            preview.style.display = 'none';
+            card.classList.add('expanded');
+            // Format JSON when expanding
+            formatJsonContent(card);
+        } else {
+            body.style.display = 'none';
+            preview.style.display = 'block';
+            card.classList.remove('expanded');
+        }
+    }
+
+    // Format JSON with syntax highlighting
+    function formatJsonContent(card) {
+        const pre = card.querySelector('.message-json');
+        if (!pre || pre.dataset.formatted) return;
+
+        try {
+            const rawJson = pre.dataset.raw;
+            const parsed = JSON.parse(rawJson);
+            const formatted = JSON.stringify(parsed, null, 2);
+            pre.querySelector('code').innerHTML = syntaxHighlight(formatted);
+            pre.dataset.formatted = 'true';
+        } catch (e) {
+            // Not valid JSON, leave as-is
+        }
+    }
+
+    // Syntax highlight JSON
+    function syntaxHighlight(json) {
+        json = json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
+            let cls = 'json-number';
+            if (/^"/.test(match)) {
+                if (/:$/.test(match)) {
+                    cls = 'json-key';
+                } else {
+                    cls = 'json-string';
+                }
+            } else if (/true|false/.test(match)) {
+                cls = 'json-boolean';
+            } else if (/null/.test(match)) {
+                cls = 'json-null';
+            }
+            return '<span class="' + cls + '">' + match + '</span>';
+        });
+    }
+
+    // Copy message body to clipboard
+    async function copyMessageBody(event, button) {
+        event.stopPropagation();
+        const card = button.closest('.message-card');
+        const pre = card.querySelector('.message-json');
+        const rawContent = pre.dataset.raw;
+
+        try {
+            // Try to format as JSON for copying
+            let textToCopy = rawContent;
+            try {
+                const parsed = JSON.parse(rawContent);
+                textToCopy = JSON.stringify(parsed, null, 2);
+            } catch (e) {
+                // Not JSON, copy as-is
+            }
+
+            await navigator.clipboard.writeText(textToCopy);
+
+            // Update button to show success
+            const originalHTML = button.innerHTML;
+            button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Copied!';
+            button.classList.add('copied');
+
+            setTimeout(() => {
+                button.innerHTML = originalHTML;
+                button.classList.remove('copied');
+            }, 2000);
+        } catch (err) {
+            console.error('Failed to copy:', err);
+        }
+    }
+
+    // Format timestamps
+    function formatTimestamps() {
+        document.querySelectorAll('.timestamp[data-timestamp]').forEach(el => {
+            const timestamp = parseInt(el.dataset.timestamp);
+            if (timestamp) {
+                const date = new Date(timestamp);
+                const now = new Date();
+                const diff = now - date;
+
+                if (diff < 60000) {
+                    el.textContent = 'Just now';
+                } else if (diff < 3600000) {
+                    const mins = Math.floor(diff / 60000);
+                    el.textContent = `${mins}m ago`;
+                } else if (diff < 86400000) {
+                    const hours = Math.floor(diff / 3600000);
+                    el.textContent = `${hours}h ago`;
+                } else {
+                    el.textContent = date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                }
+            }
+        });
+    }
+
+    // Refresh queue data
+    async function refreshQueue() {
+        const btn = document.getElementById('refresh-btn');
+        btn.disabled = true;
+        btn.innerHTML = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Refreshing...';
+
+        try {
+            const response = await fetch("{% url 'refresh_queue' connection_id=connection_id queue_url_encoded=queue.queue_url|urlencode %}", {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': '{{ csrf_token }}'
+                }
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+
+                // Update stats
+                document.getElementById('stat-available').textContent = data.queue.messages_available;
+                document.getElementById('stat-in-flight').textContent = data.queue.messages_in_flight;
+                document.getElementById('stat-delayed').textContent = data.queue.messages_delayed;
+                document.getElementById('message-count').textContent = data.messages.length;
+
+                // Show success
+                btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Updated!';
+
+                // Reload page to refresh messages
+                setTimeout(() => location.reload(), 500);
+            } else {
+                throw new Error('Refresh failed');
+            }
+        } catch (error) {
+            btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> Error';
+        }
+
+        setTimeout(() => {
+            btn.disabled = false;
+            btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Refresh';
+        }, 2000);
+    }
+
+    // Initialize on page load
+    document.addEventListener('DOMContentLoaded', formatTimestamps);
+</script>
+{% endblock %}

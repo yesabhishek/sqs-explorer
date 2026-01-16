@@ -1,0 +1,223 @@
+{% extends 'explorer/base.html' %}
+
+{% block title %}Queues - {{ connection.name }} - SQS Explorer{% endblock %}
+
+{% block content %}
+<div class="queue-list-page">
+    <div class="page-header">
+        <div class="header-left">
+            <a href="{% url 'dashboard' %}" class="back-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="19" y1="12" x2="5" y2="12" />
+                    <polyline points="12 19 5 12 12 5" />
+                </svg>
+                Back to Dashboard
+            </a>
+            <h1>{{ connection.name }}</h1>
+            <span class="connection-region-badge">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="2" y1="12" x2="22" y2="12" />
+                    <path
+                        d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+                {{ connection.region }}
+            </span>
+        </div>
+        <button class="btn btn-secondary" onclick="location.reload()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            </svg>
+            Refresh
+        </button>
+    </div>
+
+    <!-- Summary Stats -->
+    <div class="stats-grid small">
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ summary.total_queues }}</span>
+                <span class="stat-label">Total Queues</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ summary.total_messages }}</span>
+                <span class="stat-label">Available</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ summary.total_in_flight }}</span>
+                <span class="stat-label">In Flight</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ summary.total_delayed }}</span>
+                <span class="stat-label">Delayed</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ summary.fifo_count }}</span>
+                <span class="stat-label">FIFO Queues</span>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-content">
+                <span class="stat-value">{{ summary.dlq_count }}</span>
+                <span class="stat-label">DLQs</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Regular Queues -->
+    <div class="section">
+        <h2 class="section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+            </svg>
+            Queues
+            <span class="count-badge">{{ queues|length }}</span>
+        </h2>
+
+        {% if queues %}
+        <div class="queue-table-wrapper">
+            <table class="queue-table">
+                <thead>
+                    <tr>
+                        <th>Queue Name</th>
+                        <th class="text-center">Type</th>
+                        <th class="text-right">Available</th>
+                        <th class="text-right">In Flight</th>
+                        <th class="text-right">Delayed</th>
+                        <th class="text-center">Has DLQ</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for queue in queues %}
+                    <tr onclick="window.location='{% url 'queue_details' connection_id=connection_id queue_url_encoded=queue.queue_url|urlencode %}'"
+                        class="clickable-row">
+                        <td>
+                            <div class="queue-name">
+                                {{ queue.queue_name }}
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            {% if queue.is_fifo %}
+                            <span class="queue-type-badge fifo">FIFO</span>
+                            {% else %}
+                            <span class="queue-type-badge standard">Standard</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-right">
+                            <span class="msg-count {% if queue.messages_available > 0 %}has-messages{% endif %}">
+                                {{ queue.messages_available }}
+                            </span>
+                        </td>
+                        <td class="text-right">
+                            <span class="msg-count {% if queue.messages_in_flight > 0 %}in-flight{% endif %}">
+                                {{ queue.messages_in_flight }}
+                            </span>
+                        </td>
+                        <td class="text-right">
+                            <span class="msg-count {% if queue.messages_delayed > 0 %}delayed{% endif %}">
+                                {{ queue.messages_delayed }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            {% if queue.dlq_arn %}
+                            <span class="has-dlq-indicator" title="Dead Letter Queue configured">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                            </span>
+                            {% else %}
+                            <span class="no-dlq-indicator">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-right" onclick="event.stopPropagation();">
+                            <a href="{% url 'queue_details' connection_id=connection_id queue_url_encoded=queue.queue_url|urlencode %}"
+                                class="btn btn-sm btn-ghost">
+                                View Details
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state small">
+            <p>No standard queues found.</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Dead Letter Queues -->
+    {% if dlq_queues %}
+    <div class="section">
+        <h2 class="section-title dlq">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            Dead Letter Queues
+            <span class="count-badge dlq">{{ dlq_queues|length }}</span>
+        </h2>
+
+        <div class="queue-table-wrapper">
+            <table class="queue-table dlq-table">
+                <thead>
+                    <tr>
+                        <th>Queue Name</th>
+                        <th class="text-center">Type</th>
+                        <th class="text-right">Messages</th>
+                        <th class="text-right">In Flight</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for queue in dlq_queues %}
+                    <tr onclick="window.location='{% url 'queue_details' connection_id=connection_id queue_url_encoded=queue.queue_url|urlencode %}'"
+                        class="clickable-row">
+                        <td>
+                            <div class="queue-name">
+                                <span class="dlq-icon">⚠</span>
+                                {{ queue.queue_name }}
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            {% if queue.is_fifo %}
+                            <span class="queue-type-badge fifo">FIFO</span>
+                            {% else %}
+                            <span class="queue-type-badge standard">Standard</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-right">
+                            <span class="msg-count {% if queue.messages_available > 0 %}dlq-messages{% endif %}">
+                                {{ queue.messages_available }}
+                            </span>
+                        </td>
+                        <td class="text-right">
+                            <span class="msg-count">{{ queue.messages_in_flight }}</span>
+                        </td>
+                        <td class="text-right" onclick="event.stopPropagation();">
+                            <a href="{% url 'queue_details' connection_id=connection_id queue_url_encoded=queue.queue_url|urlencode %}"
+                                class="btn btn-sm btn-ghost">
+                                View Details
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

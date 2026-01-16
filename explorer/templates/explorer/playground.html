@@ -1,0 +1,835 @@
+{% extends 'explorer/base.html' %}
+
+{% block title %}Playground - {{ connection.name }} - SQS Explorer{% endblock %}
+
+{% block content %}
+<div class="playground">
+    <!-- Header -->
+    <div class="page-header">
+        <div class="header-left">
+            <a href="{% url 'queue_list' connection_id=connection_id %}" class="back-link">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                    <path d="M19 12H5M12 19l-7-7 7-7" />
+                </svg>
+                Back to Queues
+            </a>
+            <h1>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
+                    <polygon points="5 3 19 12 5 21 5 3" />
+                </svg>
+                Playground
+            </h1>
+        </div>
+        <div class="header-actions">
+            <button class="btn btn-ghost" onclick="showCodeSnippetsModal()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                    <polyline points="16 18 22 12 16 6" />
+                    <polyline points="8 6 2 12 8 18" />
+                </svg>
+                Code Snippets
+            </button>
+            <button class="btn btn-secondary" onclick="showCreateQueueModal()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="16" />
+                    <line x1="8" y1="12" x2="16" y2="12" />
+                </svg>
+                Create Queue
+            </button>
+        </div>
+    </div>
+
+    <!-- Disclaimer Banner -->
+    <div class="disclaimer-banner">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+        </svg>
+        <div class="disclaimer-content">
+            <strong>SQS Full Access Required:</strong> This playground requires additional IAM permissions including
+            <code>sqs:SendMessage</code>, <code>sqs:ReceiveMessage</code>, <code>sqs:DeleteMessage</code>, and
+            <code>sqs:CreateQueue</code> for full functionality.
+        </div>
+    </div>
+
+    <!-- Queue Selector -->
+    <div class="queue-selector-section">
+        <label for="queue-select" class="queue-selector-label">Select Queue</label>
+        <div class="queue-selector-row">
+            <select id="queue-select" class="queue-select">
+                <option value="">Choose a queue...</option>
+                {% for queue in queues %}
+                <option value="{{ queue.queue_url }}" data-is-fifo="{{ queue.is_fifo|yesno:'true,false' }}"
+                    data-queue-name="{{ queue.queue_name }}">
+                    {% if queue.is_fifo %}[FIFO]{% endif %} {{ queue.queue_name }}
+                </option>
+                {% endfor %}
+            </select>
+            <button class="btn btn-danger btn-sm" onclick="showDeleteQueueModal()" id="delete-queue-btn" disabled
+                title="Select a queue to delete">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                    <line x1="10" y1="11" x2="10" y2="17" />
+                    <line x1="14" y1="11" x2="14" y2="17" />
+                </svg>
+                Delete Queue
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Playground Grid -->
+    <div class="playground-grid">
+        <!-- Send Message Section -->
+        <div class="playground-card">
+            <div class="playground-card-header">
+                <h3>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                        <line x1="22" y1="2" x2="11" y2="13" />
+                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                    </svg>
+                    Send Message
+                </h3>
+            </div>
+            <div class="playground-card-body">
+                <div class="form-group">
+                    <label for="message-body">Message Body</label>
+                    <textarea id="message-body" class="message-composer" placeholder='{"key": "value"}'></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group flex-1">
+                        <label for="delay-seconds">Delay (seconds)</label>
+                        <input type="number" id="delay-seconds" value="0" min="0" max="900" class="form-input">
+                    </div>
+                    <div class="form-group flex-1 fifo-options" style="display: none;">
+                        <label for="message-group-id">Message Group ID</label>
+                        <input type="text" id="message-group-id" placeholder="default" class="form-input">
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-full" onclick="sendMessage()" id="send-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                        <line x1="22" y1="2" x2="11" y2="13" />
+                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                    </svg>
+                    Send Message
+                </button>
+                <div id="send-result" class="result-message" style="display: none;"></div>
+
+                <!-- Bulk Send Section -->
+                <div class="bulk-send-divider">
+                    <span>or send bulk for testing</span>
+                </div>
+                <div class="form-row">
+                    <div class="form-group flex-1">
+                        <label for="bulk-count">Number of Messages</label>
+                        <input type="number" id="bulk-count" value="100" min="1" max="10000" class="form-input">
+                    </div>
+                </div>
+                <button class="btn btn-secondary btn-full" onclick="bulkSend()" id="bulk-send-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                        <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                    Send <span id="bulk-count-display">100</span> Messages
+                </button>
+                <div id="bulk-result" class="result-message" style="display: none;"></div>
+            </div>
+        </div>
+
+        <!-- Poll Messages Section -->
+        <div class="playground-card">
+            <div class="playground-card-header">
+                <h3>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Poll Messages
+                </h3>
+            </div>
+            <div class="playground-card-body">
+                <div class="form-row">
+                    <div class="form-group flex-1">
+                        <label for="max-messages">Max Messages (1-10)</label>
+                        <input type="range" id="max-messages" value="10" min="1" max="10" class="form-range">
+                        <span id="max-messages-display" class="range-value">10</span>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="delete-after-receive">
+                        <span>Delete messages after receiving</span>
+                    </label>
+                </div>
+                <button class="btn btn-secondary btn-full" onclick="pollMessages()" id="poll-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Poll Messages
+                </button>
+                <div id="poll-result" class="poll-results" style="display: none;">
+                    <div class="poll-header">
+                        <span id="poll-count">0 messages</span>
+                    </div>
+                    <div id="poll-messages" class="poll-messages-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Queue Modal -->
+<div id="create-queue-modal" class="modal" style="display: none;">
+    <div class="modal-backdrop" onclick="hideCreateQueueModal()"></div>
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Create New Queue</h3>
+            <button class="modal-close" onclick="hideCreateQueueModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="new-queue-name">Queue Name</label>
+                <input type="text" id="new-queue-name" class="form-input" placeholder="my-queue-name">
+            </div>
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="new-queue-fifo">
+                    <span>FIFO Queue (First-In-First-Out)</span>
+                </label>
+            </div>
+            <div class="form-row">
+                <div class="form-group flex-1">
+                    <label for="new-queue-visibility">Visibility Timeout (seconds)</label>
+                    <input type="number" id="new-queue-visibility" value="30" min="0" max="43200" class="form-input">
+                </div>
+                <div class="form-group flex-1">
+                    <label for="new-queue-delay">Delay (seconds)</label>
+                    <input type="number" id="new-queue-delay" value="0" min="0" max="900" class="form-input">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="new-queue-retention">Message Retention (seconds)</label>
+                <input type="number" id="new-queue-retention" value="345600" min="60" max="1209600" class="form-input">
+                <small class="form-hint">Default: 4 days (345600 seconds). Range: 1 minute to 14 days.</small>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="hideCreateQueueModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="createQueue()" id="create-queue-btn">Create Queue</button>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Queue Confirmation Modal -->
+<div id="delete-queue-modal" class="modal" style="display: none;">
+    <div class="modal-backdrop" onclick="hideDeleteQueueModal()"></div>
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Delete Queue</h3>
+            <button class="modal-close" onclick="hideDeleteQueueModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="delete-warning">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="48" height="48">
+                    <path
+                        d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                    <line x1="12" y1="9" x2="12" y2="13" />
+                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+                <p>Are you sure you want to delete the queue:</p>
+                <p class="queue-name-to-delete" id="queue-name-to-delete"></p>
+                <p class="delete-warning-text">This action cannot be undone. All messages in the queue will be
+                    permanently deleted.</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="hideDeleteQueueModal()">Cancel</button>
+            <button class="btn btn-danger" onclick="deleteQueue()" id="confirm-delete-btn">Delete Queue</button>
+        </div>
+    </div>
+</div>
+
+<!-- Code Snippets Modal -->
+<div id="code-snippets-modal" class="modal" style="display: none;">
+    <div class="modal-backdrop" onclick="hideCodeSnippetsModal()"></div>
+    <div class="modal-content modal-large">
+        <div class="modal-header">
+            <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+                    <polyline points="16 18 22 12 16 6" />
+                    <polyline points="8 6 2 12 8 18" />
+                </svg>
+                Python Code Snippets
+            </h3>
+            <button class="modal-close" onclick="hideCodeSnippetsModal()">&times;</button>
+        </div>
+        <div class="modal-body code-snippets-body">
+            <p class="code-intro">Copy these Python boto3 snippets to interact with SQS programmatically.</p>
+
+            <!-- Setup -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Setup (Required)</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('setup-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="setup-code">import boto3
+
+# Initialize SQS client
+sqs = boto3.client(
+    'sqs',
+    region_name='{{ connection.region }}',
+    aws_access_key_id='YOUR_ACCESS_KEY',
+    aws_secret_access_key='YOUR_SECRET_KEY'
+)</pre>
+            </div>
+
+            <!-- Create Queue -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Create Queue</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('create-queue-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="create-queue-code"># Create a new standard queue
+response = sqs.create_queue(
+    QueueName='my-new-queue',
+    Attributes={
+        'DelaySeconds': '0',
+        'VisibilityTimeout': '30',
+        'MessageRetentionPeriod': '345600'  # 4 days
+    }
+)
+queue_url = response['QueueUrl']
+print(f"Queue created: {queue_url}")
+
+# For FIFO queue, add .fifo suffix and FifoQueue attribute
+# response = sqs.create_queue(
+#     QueueName='my-queue.fifo',
+#     Attributes={
+#         'FifoQueue': 'true',
+#         'ContentBasedDeduplication': 'true'
+#     }
+# )</pre>
+            </div>
+
+            <!-- Send Message -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Send Message</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('send-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="send-code"># Send a message to a queue
+response = sqs.send_message(
+    QueueUrl='YOUR_QUEUE_URL',
+    MessageBody='{"your": "message"}',
+    DelaySeconds=0
+    # For FIFO queues, also add:
+    # MessageGroupId='default',
+    # MessageDeduplicationId='unique-id'
+)
+print(f"Message ID: {response['MessageId']}")</pre>
+            </div>
+
+            <!-- Receive/Poll Messages -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Receive/Poll Messages</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('receive-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="receive-code"># Receive messages from a queue
+response = sqs.receive_message(
+    QueueUrl='YOUR_QUEUE_URL',
+    MaxNumberOfMessages=10,  # Max 10
+    WaitTimeSeconds=5,       # Long polling
+    VisibilityTimeout=30,
+    MessageAttributeNames=['All']
+)
+
+messages = response.get('Messages', [])
+for msg in messages:
+    print(f"ID: {msg['MessageId']}")
+    print(f"Body: {msg['Body']}")
+    
+    # Delete message after processing
+    sqs.delete_message(
+        QueueUrl='YOUR_QUEUE_URL',
+        ReceiptHandle=msg['ReceiptHandle']
+    )</pre>
+            </div>
+
+            <!-- Delete Queue -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Delete Queue</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('delete-queue-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="delete-queue-code"># Delete a queue (CAUTION - this is permanent!)
+sqs.delete_queue(QueueUrl='YOUR_QUEUE_URL')
+print("Queue deleted successfully")
+
+# Note: After deleting a queue, you must wait 60 seconds
+# before creating another queue with the same name</pre>
+            </div>
+
+            <!-- Purge Queue -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Purge Queue (Delete All Messages)</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('purge-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="purge-code"># Purge all messages from a queue (CAUTION!)
+sqs.purge_queue(QueueUrl='YOUR_QUEUE_URL')
+print("Queue purged - all messages deleted")
+
+# Note: You can only purge a queue once every 60 seconds</pre>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="hideCodeSnippetsModal()">Close</button>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const connectionId = "{{ connection_id }}";
+    const csrfToken = "{{ csrf_token }}";
+
+    // Code Snippets Modal
+    function showCodeSnippetsModal() {
+        document.getElementById('code-snippets-modal').style.display = 'flex';
+    }
+
+    function hideCodeSnippetsModal() {
+        document.getElementById('code-snippets-modal').style.display = 'none';
+    }
+
+    async function copyCodeSnippet(elementId) {
+        const codeElement = document.getElementById(elementId);
+        const code = codeElement.textContent;
+
+        try {
+            await navigator.clipboard.writeText(code);
+
+            const section = codeElement.closest('.code-section');
+            const btn = section.querySelector('.copy-code-btn');
+            const originalHTML = btn.innerHTML;
+
+            btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                <polyline points="20 6 9 17 4 12" />
+            </svg> Copied!`;
+            btn.classList.add('copied');
+
+            setTimeout(() => {
+                btn.innerHTML = originalHTML;
+                btn.classList.remove('copied');
+            }, 2000);
+        } catch (err) {
+            console.error('Failed to copy:', err);
+        }
+    }
+
+    // Queue select change handler
+    document.getElementById('queue-select').addEventListener('change', function () {
+        const selectedOption = this.options[this.selectedIndex];
+        const isFifo = selectedOption.getAttribute('data-is-fifo') === 'true';
+        const hasSelection = this.value !== '';
+
+        document.querySelectorAll('.fifo-options').forEach(el => {
+            el.style.display = isFifo ? 'block' : 'none';
+        });
+
+        // Enable/disable delete button based on selection
+        document.getElementById('delete-queue-btn').disabled = !hasSelection;
+    });
+
+    // Max messages slider
+    document.getElementById('max-messages').addEventListener('input', function () {
+        document.getElementById('max-messages-display').textContent = this.value;
+    });
+
+    // Bulk count input - update button text
+    document.getElementById('bulk-count').addEventListener('input', function () {
+        document.getElementById('bulk-count-display').textContent = this.value;
+    });
+
+    // Send message function
+    async function sendMessage() {
+        const queueUrl = document.getElementById('queue-select').value;
+        const messageBody = document.getElementById('message-body').value;
+        const delaySeconds = parseInt(document.getElementById('delay-seconds').value) || 0;
+        const messageGroupId = document.getElementById('message-group-id').value;
+
+        if (!queueUrl) {
+            showResult('send-result', 'Please select a queue', 'error');
+            return;
+        }
+
+        if (!messageBody) {
+            showResult('send-result', 'Please enter a message body', 'error');
+            return;
+        }
+
+        const btn = document.getElementById('send-btn');
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+
+        try {
+            const response = await fetch(`/api/playground/send/${connectionId}/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    queue_url: queueUrl,
+                    message_body: messageBody,
+                    delay_seconds: delaySeconds,
+                    message_group_id: messageGroupId || null
+                })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                showResult('send-result', `Message sent! ID: ${data.message_id}`, 'success');
+                document.getElementById('message-body').value = '';
+            } else {
+                showResult('send-result', data.message || data.error, 'error');
+            }
+        } catch (error) {
+            showResult('send-result', `Error: ${error.message}`, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+            <line x1="22" y1="2" x2="11" y2="13" />
+            <polygon points="22 2 15 22 11 13 2 9 22 2" />
+        </svg> Send Message`;
+        }
+    }
+
+    // Bulk send function
+    async function bulkSend() {
+        const queueUrl = document.getElementById('queue-select').value;
+        const count = parseInt(document.getElementById('bulk-count').value) || 100;
+
+        if (!queueUrl) {
+            showResult('bulk-result', 'Please select a queue', 'error');
+            return;
+        }
+
+        if (count < 1 || count > 10000) {
+            showResult('bulk-result', 'Count must be between 1 and 10000', 'error');
+            return;
+        }
+
+        const btn = document.getElementById('bulk-send-btn');
+        btn.disabled = true;
+        const originalHtml = btn.innerHTML;
+        btn.innerHTML = `<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+            <line x1="12" y1="2" x2="12" y2="6" />
+            <line x1="12" y1="18" x2="12" y2="22" />
+            <line x1="4.93" y1="4.93" x2="7.76" y2="7.76" />
+            <line x1="16.24" y1="16.24" x2="19.07" y2="19.07" />
+            <line x1="2" y1="12" x2="6" y2="12" />
+            <line x1="18" y1="12" x2="22" y2="12" />
+            <line x1="4.93" y1="19.07" x2="7.76" y2="16.24" />
+            <line x1="16.24" y1="7.76" x2="19.07" y2="4.93" />
+        </svg> Sending ${count} messages...`;
+
+        try {
+            const response = await fetch(`/api/playground/bulk/${connectionId}/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    queue_url: queueUrl,
+                    count: count
+                })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                showResult('bulk-result', data.message, 'success');
+            } else {
+                showResult('bulk-result', data.message || data.error, 'error');
+            }
+        } catch (error) {
+            showResult('bulk-result', `Error: ${error.message}`, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+        }
+    }
+
+    // Poll messages function
+    async function pollMessages() {
+        const queueUrl = document.getElementById('queue-select').value;
+        const maxMessages = parseInt(document.getElementById('max-messages').value) || 10;
+        const deleteAfterReceive = document.getElementById('delete-after-receive').checked;
+
+        if (!queueUrl) {
+            showResult('send-result', 'Please select a queue', 'error');
+            return;
+        }
+
+        const btn = document.getElementById('poll-btn');
+        btn.disabled = true;
+        btn.textContent = 'Polling...';
+
+        try {
+            const response = await fetch(`/api/playground/poll/${connectionId}/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    queue_url: queueUrl,
+                    max_messages: maxMessages,
+                    delete_after_receive: deleteAfterReceive
+                })
+            });
+
+            const data = await response.json();
+
+            const resultDiv = document.getElementById('poll-result');
+            const countSpan = document.getElementById('poll-count');
+            const messagesDiv = document.getElementById('poll-messages');
+
+            if (data.success) {
+                resultDiv.style.display = 'block';
+                const messages = data.messages || [];
+                countSpan.textContent = `${messages.length} message${messages.length !== 1 ? 's' : ''} found`;
+
+                if (messages.length === 0) {
+                    messagesDiv.innerHTML = '<div class="empty-poll">No messages in queue</div>';
+                } else {
+                    messagesDiv.innerHTML = messages.map((msg, idx) => `
+                    <div class="poll-message-card">
+                        <div class="poll-message-header">
+                            <span class="poll-message-id">ID: ${msg.message_id.substring(0, 16)}...</span>
+                            <button class="btn btn-ghost btn-sm" onclick="copyToClipboard(\`${escapeForJs(msg.body)}\`)">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                </svg>
+                                Copy
+                            </button>
+                        </div>
+                        <pre class="poll-message-body">${escapeHtml(msg.body)}</pre>
+                        <div class="poll-message-meta">
+                            <span>Received: ${msg.approximate_receive_count || 1}x</span>
+                            ${msg.sent_timestamp ? `<span>Sent: ${new Date(parseInt(msg.sent_timestamp)).toLocaleString()}</span>` : ''}
+                        </div>
+                    </div>
+                `).join('');
+                }
+            } else {
+                messagesDiv.innerHTML = `<div class="empty-poll error">${data.message || data.error}</div>`;
+                resultDiv.style.display = 'block';
+            }
+        } catch (error) {
+            document.getElementById('poll-messages').innerHTML = `<div class="empty-poll error">Error: ${error.message}</div>`;
+            document.getElementById('poll-result').style.display = 'block';
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+        </svg> Poll Messages`;
+        }
+    }
+
+    // Create queue functions
+    function showCreateQueueModal() {
+        document.getElementById('create-queue-modal').style.display = 'flex';
+    }
+
+    function hideCreateQueueModal() {
+        document.getElementById('create-queue-modal').style.display = 'none';
+    }
+
+    async function createQueue() {
+        const queueName = document.getElementById('new-queue-name').value.trim();
+        const isFifo = document.getElementById('new-queue-fifo').checked;
+        const visibilityTimeout = parseInt(document.getElementById('new-queue-visibility').value) || 30;
+        const delaySeconds = parseInt(document.getElementById('new-queue-delay').value) || 0;
+        const messageRetention = parseInt(document.getElementById('new-queue-retention').value) || 345600;
+
+        if (!queueName) {
+            alert('Please enter a queue name');
+            return;
+        }
+
+        const btn = document.getElementById('create-queue-btn');
+        btn.disabled = true;
+        btn.textContent = 'Creating...';
+
+        try {
+            const response = await fetch(`/api/queue/create/${connectionId}/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    queue_name: queueName,
+                    is_fifo: isFifo,
+                    visibility_timeout: visibilityTimeout,
+                    delay_seconds: delaySeconds,
+                    message_retention: messageRetention
+                })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                alert(`Queue "${data.queue_name}" created successfully!`);
+                hideCreateQueueModal();
+                window.location.reload();
+            } else {
+                alert(data.message || data.error);
+            }
+        } catch (error) {
+            alert(`Error: ${error.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Create Queue';
+        }
+    }
+
+    // Delete queue functions
+    function showDeleteQueueModal() {
+        const select = document.getElementById('queue-select');
+        const selectedOption = select.options[select.selectedIndex];
+        const queueName = selectedOption.getAttribute('data-queue-name') || selectedOption.text.trim();
+
+        document.getElementById('queue-name-to-delete').textContent = queueName;
+        document.getElementById('delete-queue-modal').style.display = 'flex';
+    }
+
+    function hideDeleteQueueModal() {
+        document.getElementById('delete-queue-modal').style.display = 'none';
+    }
+
+    async function deleteQueue() {
+        const queueUrl = document.getElementById('queue-select').value;
+
+        if (!queueUrl) {
+            alert('Please select a queue to delete');
+            return;
+        }
+
+        const btn = document.getElementById('confirm-delete-btn');
+        btn.disabled = true;
+        btn.textContent = 'Deleting...';
+
+        try {
+            const response = await fetch(`/api/queue/delete/${connectionId}/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    queue_url: queueUrl
+                })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                alert(data.message);
+                hideDeleteQueueModal();
+                window.location.reload();
+            } else {
+                alert(data.message || data.error);
+            }
+        } catch (error) {
+            alert(`Error: ${error.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Delete Queue';
+        }
+    }
+
+    // Utility functions
+    function showResult(elementId, message, type) {
+        const el = document.getElementById(elementId);
+        el.textContent = message;
+        el.className = `result-message ${type}`;
+        el.style.display = 'block';
+        setTimeout(() => {
+            el.style.display = 'none';
+        }, 5000);
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    function escapeForJs(text) {
+        return text.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
+    }
+
+    function copyToClipboard(text) {
+        navigator.clipboard.writeText(text).then(() => {
+            // Brief visual feedback could be added here
+        });
+    }
+</script>
+{% endblock %}

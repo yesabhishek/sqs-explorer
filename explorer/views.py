@@ -256,6 +256,56 @@ def refresh_queue(request, connection_id, queue_url_encoded):
     })
 
 
+@require_http_methods(["POST"])
+def load_more_messages(request, connection_id):
+    """AJAX endpoint to load more messages for pagination."""
+    connection = get_connection(request, connection_id)
+    
+    if not connection:
+        return JsonResponse({'success': False, 'error': 'Connection not found'}, status=404)
+    
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    
+    queue_url = data.get('queue_url')
+    seen_message_ids = set(data.get('seen_message_ids', []))
+    
+    if not queue_url:
+        return JsonResponse({'success': False, 'error': 'Queue URL is required'}, status=400)
+    
+    service = create_sqs_service(connection)
+    
+    # Try to fetch messages multiple times to get new ones
+    all_new_messages = []
+    attempts = 0
+    max_attempts = 3  # Try up to 3 batches to find new messages
+    
+    while len(all_new_messages) < 10 and attempts < max_attempts:
+        result = service.peek_messages(queue_url, max_messages=10)
+        
+        if not result.get('success'):
+            break
+        
+        for msg in result.get('messages', []):
+            if msg.get('message_id') not in seen_message_ids:
+                all_new_messages.append(msg)
+                seen_message_ids.add(msg.get('message_id'))
+        
+        attempts += 1
+        
+        # If no messages at all, stop trying
+        if not result.get('messages'):
+            break
+    
+    return JsonResponse({
+        'success': True,
+        'messages': all_new_messages,
+        'new_count': len(all_new_messages),
+    })
+
+
 def test_connection(request):
     """AJAX endpoint to test a connection without saving."""
     if request.method != 'POST':
@@ -285,6 +335,196 @@ def test_connection(request):
     
     service = create_sqs_service(credentials)
     result = service.validate_credentials()
+    
+    return JsonResponse(result)
+
+
+def playground(request, connection_id):
+    """Playground page for sending and polling messages."""
+    connection = get_connection(request, connection_id)
+    
+    if not connection:
+        messages.error(request, 'Connection not found.')
+        return redirect('dashboard')
+    
+    service = create_sqs_service(connection)
+    result = service.list_queues()
+    
+    queues = []
+    if result['success']:
+        for queue_url in result['queues']:
+            queue_name = queue_url.split('/')[-1]
+            is_fifo = queue_name.endswith('.fifo')
+            queues.append({
+                'queue_url': queue_url,
+                'queue_name': queue_name,
+                'is_fifo': is_fifo,
+            })
+    
+    context = {
+        'connection_id': connection_id,
+        'connection': connection,
+        'queues': queues,
+    }
+    
+    return render(request, 'explorer/playground.html', context)
+
+
+@require_http_methods(["POST"])
+def playground_send_message(request, connection_id):
+    """AJAX endpoint to send a message to a queue."""
+    connection = get_connection(request, connection_id)
+    
+    if not connection:
+        return JsonResponse({'success': False, 'error': 'Connection not found'}, status=404)
+    
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    
+    queue_url = data.get('queue_url')
+    message_body = data.get('message_body', '')
+    delay_seconds = int(data.get('delay_seconds', 0))
+    message_group_id = data.get('message_group_id')
+    
+    if not queue_url:
+        return JsonResponse({'success': False, 'error': 'Queue URL is required'}, status=400)
+    
+    if not message_body:
+        return JsonResponse({'success': False, 'error': 'Message body is required'}, status=400)
+    
+    service = create_sqs_service(connection)
+    result = service.send_message(
+        queue_url=queue_url,
+        message_body=message_body,
+        delay_seconds=delay_seconds,
+        message_group_id=message_group_id
+    )
+    
+    return JsonResponse(result)
+
+
+@require_http_methods(["POST"])
+def playground_bulk_send(request, connection_id):
+    """AJAX endpoint to send multiple sample messages to a queue."""
+    connection = get_connection(request, connection_id)
+    
+    if not connection:
+        return JsonResponse({'success': False, 'error': 'Connection not found'}, status=404)
+    
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    
+    queue_url = data.get('queue_url')
+    count = int(data.get('count', 100))
+    message_template = data.get('message_template')  # Optional
+    
+    if not queue_url:
+        return JsonResponse({'success': False, 'error': 'Queue URL is required'}, status=400)
+    
+    if count < 1 or count > 10000:
+        return JsonResponse({'success': False, 'error': 'Count must be between 1 and 10000'}, status=400)
+    
+    service = create_sqs_service(connection)
+    result = service.send_messages_bulk(
+        queue_url=queue_url,
+        count=count,
+        message_template=message_template
+    )
+    
+    return JsonResponse(result)
+
+
+@require_http_methods(["POST"])
+def playground_poll_messages(request, connection_id):
+    """AJAX endpoint to poll messages from a queue."""
+    connection = get_connection(request, connection_id)
+    
+    if not connection:
+        return JsonResponse({'success': False, 'error': 'Connection not found'}, status=404)
+    
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    
+    queue_url = data.get('queue_url')
+    max_messages = min(max(1, int(data.get('max_messages', 10))), 10)
+    delete_after_receive = data.get('delete_after_receive', False)
+    
+    if not queue_url:
+        return JsonResponse({'success': False, 'error': 'Queue URL is required'}, status=400)
+    
+    service = create_sqs_service(connection)
+    result = service.peek_messages(queue_url, max_messages=max_messages)
+    
+    # Delete messages if requested
+    if delete_after_receive and result['success']:
+        for msg in result.get('messages', []):
+            receipt_handle = msg.get('receipt_handle')
+            if receipt_handle:
+                service.delete_message(queue_url, receipt_handle)
+    
+    return JsonResponse(result)
+
+
+@require_http_methods(["POST"])
+def create_queue_view(request, connection_id):
+    """AJAX endpoint to create a new queue."""
+    connection = get_connection(request, connection_id)
+    
+    if not connection:
+        return JsonResponse({'success': False, 'error': 'Connection not found'}, status=404)
+    
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    
+    queue_name = data.get('queue_name', '').strip()
+    is_fifo = data.get('is_fifo', False)
+    visibility_timeout = int(data.get('visibility_timeout', 30))
+    message_retention = int(data.get('message_retention', 345600))
+    delay_seconds = int(data.get('delay_seconds', 0))
+    
+    if not queue_name:
+        return JsonResponse({'success': False, 'error': 'Queue name is required'}, status=400)
+    
+    service = create_sqs_service(connection)
+    result = service.create_queue(
+        queue_name=queue_name,
+        is_fifo=is_fifo,
+        visibility_timeout=visibility_timeout,
+        message_retention=message_retention,
+        delay_seconds=delay_seconds
+    )
+    
+    return JsonResponse(result)
+
+
+@require_http_methods(["POST"])
+def delete_queue_view(request, connection_id):
+    """AJAX endpoint to delete a queue."""
+    connection = get_connection(request, connection_id)
+    
+    if not connection:
+        return JsonResponse({'success': False, 'error': 'Connection not found'}, status=404)
+    
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    
+    queue_url = data.get('queue_url', '').strip()
+    
+    if not queue_url:
+        return JsonResponse({'success': False, 'error': 'Queue URL is required'}, status=400)
+    
+    service = create_sqs_service(connection)
+    result = service.delete_queue(queue_url)
     
     return JsonResponse(result)
 

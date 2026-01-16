@@ -335,6 +335,289 @@ class SQSService:
                 'message': f'DLQ configured but could not retrieve details (ARN: {dlq_arn})'
             }
     
+    def send_message(self, queue_url: str, message_body: str, delay_seconds: int = 0,
+                     message_group_id: Optional[str] = None, 
+                     message_deduplication_id: Optional[str] = None,
+                     message_attributes: Optional[dict] = None) -> dict:
+        """
+        Send a message to an SQS queue.
+        
+        Args:
+            queue_url: The URL of the SQS queue
+            message_body: The message content
+            delay_seconds: Delay before message becomes visible (0-900 seconds)
+            message_group_id: Required for FIFO queues
+            message_deduplication_id: Optional for FIFO queues (uses content-based dedup if not provided)
+            message_attributes: Optional message attributes
+            
+        Returns:
+            dict with 'success', 'message_id', and 'message' keys
+        """
+        try:
+            delay_seconds = min(max(0, delay_seconds), 900)  # Clamp to 0-900
+            
+            params = {
+                'QueueUrl': queue_url,
+                'MessageBody': message_body,
+                'DelaySeconds': delay_seconds,
+            }
+            
+            # Check if FIFO queue
+            is_fifo = queue_url.endswith('.fifo')
+            if is_fifo:
+                if not message_group_id:
+                    message_group_id = 'default'
+                params['MessageGroupId'] = message_group_id
+                if message_deduplication_id:
+                    params['MessageDeduplicationId'] = message_deduplication_id
+            
+            if message_attributes:
+                params['MessageAttributes'] = message_attributes
+            
+            response = self.client.send_message(**params)
+            
+            return {
+                'success': True,
+                'message_id': response.get('MessageId'),
+                'md5_of_body': response.get('MD5OfMessageBody'),
+                'message': 'Message sent successfully'
+            }
+        except ClientError as e:
+            error_code = e.response.get('Error', {}).get('Code', 'Unknown')
+            error_message = e.response.get('Error', {}).get('Message', str(e))
+            return {
+                'success': False,
+                'message_id': None,
+                'message': f'Failed to send message ({error_code}): {error_message}'
+            }
+        except Exception as e:
+            return {
+                'success': False,
+                'message_id': None,
+                'message': f'Error: {str(e)}'
+            }
+    
+    def send_messages_bulk(self, queue_url: str, count: int = 100, 
+                           message_template: Optional[str] = None) -> dict:
+        """
+        Send multiple sample messages to an SQS queue for testing.
+        Uses batch sending for efficiency (10 messages per API call).
+        
+        Args:
+            queue_url: The URL of the SQS queue
+            count: Number of messages to send (1-10000)
+            message_template: Optional template for message body. 
+                             Use {index} for message number, {timestamp} for current time.
+                             Defaults to a sample JSON payload.
+            
+        Returns:
+            dict with 'success', 'sent_count', 'failed_count', and 'message' keys
+        """
+        import time
+        import uuid
+        
+        count = min(max(1, count), 10000)  # Clamp to 1-10000
+        
+        if not message_template:
+            message_template = '{{"index": {index}, "timestamp": "{timestamp}", "sample_data": "Test message for SQS Explorer", "uuid": "{uuid}"}}'
+        
+        is_fifo = queue_url.endswith('.fifo')
+        sent_count = 0
+        failed_count = 0
+        errors = []
+        
+        try:
+            # Process in batches of 10 (SQS limit)
+            for batch_start in range(0, count, 10):
+                batch_end = min(batch_start + 10, count)
+                entries = []
+                
+                for i in range(batch_start, batch_end):
+                    msg_uuid = str(uuid.uuid4())
+                    timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+                    
+                    message_body = message_template.format(
+                        index=i + 1,
+                        timestamp=timestamp,
+                        uuid=msg_uuid
+                    )
+                    
+                    entry = {
+                        'Id': str(i),
+                        'MessageBody': message_body,
+                    }
+                    
+                    if is_fifo:
+                        entry['MessageGroupId'] = 'bulk-test'
+                        entry['MessageDeduplicationId'] = msg_uuid
+                    
+                    entries.append(entry)
+                
+                # Send batch
+                response = self.client.send_message_batch(
+                    QueueUrl=queue_url,
+                    Entries=entries
+                )
+                
+                sent_count += len(response.get('Successful', []))
+                failed_entries = response.get('Failed', [])
+                failed_count += len(failed_entries)
+                
+                if failed_entries:
+                    errors.extend([f.get('Message', 'Unknown error') for f in failed_entries[:3]])
+            
+            success = failed_count == 0
+            
+            return {
+                'success': success,
+                'sent_count': sent_count,
+                'failed_count': failed_count,
+                'total_requested': count,
+                'message': f'Successfully sent {sent_count} of {count} messages' + 
+                          (f' ({failed_count} failed)' if failed_count > 0 else '')
+            }
+        except ClientError as e:
+            error_code = e.response.get('Error', {}).get('Code', 'Unknown')
+            error_message = e.response.get('Error', {}).get('Message', str(e))
+            return {
+                'success': False,
+                'sent_count': sent_count,
+                'failed_count': count - sent_count,
+                'message': f'Bulk send failed ({error_code}): {error_message}'
+            }
+        except Exception as e:
+            return {
+                'success': False,
+                'sent_count': sent_count,
+                'failed_count': count - sent_count,
+                'message': f'Error: {str(e)}'
+            }
+    
+    def delete_message(self, queue_url: str, receipt_handle: str) -> dict:
+        """
+        Delete a message from an SQS queue.
+        
+        Args:
+            queue_url: The URL of the SQS queue
+            receipt_handle: The receipt handle of the message to delete
+            
+        Returns:
+            dict with 'success' and 'message' keys
+        """
+        try:
+            self.client.delete_message(
+                QueueUrl=queue_url,
+                ReceiptHandle=receipt_handle
+            )
+            return {
+                'success': True,
+                'message': 'Message deleted successfully'
+            }
+        except ClientError as e:
+            error_code = e.response.get('Error', {}).get('Code', 'Unknown')
+            error_message = e.response.get('Error', {}).get('Message', str(e))
+            return {
+                'success': False,
+                'message': f'Failed to delete message ({error_code}): {error_message}'
+            }
+        except Exception as e:
+            return {
+                'success': False,
+                'message': f'Error: {str(e)}'
+            }
+    
+    def create_queue(self, queue_name: str, is_fifo: bool = False,
+                     visibility_timeout: int = 30, message_retention: int = 345600,
+                     delay_seconds: int = 0) -> dict:
+        """
+        Create a new SQS queue.
+        
+        Args:
+            queue_name: Name of the queue to create
+            is_fifo: Whether to create a FIFO queue
+            visibility_timeout: Default visibility timeout in seconds (0-43200)
+            message_retention: Message retention period in seconds (60-1209600)
+            delay_seconds: Default delay for messages (0-900)
+            
+        Returns:
+            dict with 'success', 'queue_url', and 'message' keys
+        """
+        try:
+            # Validate and clamp values
+            visibility_timeout = min(max(0, visibility_timeout), 43200)
+            message_retention = min(max(60, message_retention), 1209600)
+            delay_seconds = min(max(0, delay_seconds), 900)
+            
+            # Handle FIFO queue naming
+            if is_fifo and not queue_name.endswith('.fifo'):
+                queue_name = f'{queue_name}.fifo'
+            
+            attributes = {
+                'VisibilityTimeout': str(visibility_timeout),
+                'MessageRetentionPeriod': str(message_retention),
+                'DelaySeconds': str(delay_seconds),
+            }
+            
+            if is_fifo:
+                attributes['FifoQueue'] = 'true'
+                attributes['ContentBasedDeduplication'] = 'true'
+            
+            response = self.client.create_queue(
+                QueueName=queue_name,
+                Attributes=attributes
+            )
+            
+            return {
+                'success': True,
+                'queue_url': response.get('QueueUrl'),
+                'queue_name': queue_name,
+                'message': f'Queue "{queue_name}" created successfully'
+            }
+        except ClientError as e:
+            error_code = e.response.get('Error', {}).get('Code', 'Unknown')
+            error_message = e.response.get('Error', {}).get('Message', str(e))
+            return {
+                'success': False,
+                'queue_url': None,
+                'message': f'Failed to create queue ({error_code}): {error_message}'
+            }
+        except Exception as e:
+            return {
+                'success': False,
+                'queue_url': None,
+                'message': f'Error: {str(e)}'
+            }
+    
+    def delete_queue(self, queue_url: str) -> dict:
+        """
+        Delete an SQS queue.
+        
+        Args:
+            queue_url: The URL of the SQS queue to delete
+            
+        Returns:
+            dict with 'success' and 'message' keys
+        """
+        try:
+            self.client.delete_queue(QueueUrl=queue_url)
+            queue_name = queue_url.split('/')[-1]
+            return {
+                'success': True,
+                'message': f'Queue "{queue_name}" deleted successfully'
+            }
+        except ClientError as e:
+            error_code = e.response.get('Error', {}).get('Code', 'Unknown')
+            error_message = e.response.get('Error', {}).get('Message', str(e))
+            return {
+                'success': False,
+                'message': f'Failed to delete queue ({error_code}): {error_message}'
+            }
+        except Exception as e:
+            return {
+                'success': False,
+                'message': f'Error: {str(e)}'
+            }
+    
     def get_queues_summary(self) -> dict:
         """
         Get a summary of all queues with their message counts.

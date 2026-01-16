@@ -14,25 +14,36 @@
 
 ## Features
 
+### Core Features
 - **Privacy-First Design** — AWS credentials are stored only in browser sessions and automatically cleared when you close the browser. No server-side credential storage.
-
 - **Multi-Connection Support** — Connect to multiple AWS accounts and regions simultaneously from a single dashboard.
-
-- **Queue Overview** — View all your SQS queues with message counts, status indicators, and quick actions.
-
-- **Message Preview** — Peek at messages in queues without consuming them (1-second visibility timeout).
-
-- **Dead Letter Queue Insights** — Automatically detect and display DLQ associations with message counts.
-
 - **Modern Dark UI** — Clean, responsive dark theme interface built with modern CSS.
 
+### Queue Management
+- **Queue Overview** — View all your SQS queues with message counts, status indicators, and quick actions.
+- **Queue Details** — Deep dive into queue configuration including visibility timeout, retention period, max message size, and more.
+- **Create Queues** — Create new standard or FIFO queues directly from the Playground with configurable settings.
+- **Delete Queues** — Remove queues with confirmation dialogs to prevent accidental deletion.
+- **Dead Letter Queue Insights** — Automatically detect and display DLQ associations with message counts.
+
+### Message Operations
+- **Message Preview** — Peek at messages in queues without consuming them (1-second visibility timeout).
+- **Send Messages** — Send individual messages with optional delay and FIFO-specific parameters (MessageGroupId, MessageDeduplicationId).
+- **Bulk Send** — Send up to 10,000 sample messages for stress testing with auto-generated JSON payloads.
+- **Poll Messages** — Receive messages with configurable batch size (1-10) and optional auto-delete after receiving.
+- **Load More Pagination** — Load additional messages beyond the initial 10 with deduplication.
+- **JSON Syntax Highlighting** — Message bodies are formatted with syntax highlighting for easy reading.
+- **Copy to Clipboard** — One-click copy for message bodies and Python code snippets.
+
+### Developer Tools
+- **Python Code Snippets** — Ready-to-use boto3 code for all operations (setup, create, send, receive, delete, purge).
 - **Real-Time Refresh** — AJAX-powered refresh buttons to update queue stats without page reloads.
+- **Queue Configuration Display** — View all queue attributes including ARN, URL, visibility timeout, and retention settings.
 
----
-
-## Screenshots
-
-> _Add screenshots of your dashboard, queue list, and queue details pages here_
+### Playground
+- **Interactive Testing** — Send messages, poll queues, and test SQS operations in a dedicated playground environment.
+- **Queue Selector** — Quickly switch between queues for testing different configurations.
+- **FIFO Support** — Automatic detection and UI adaptation for FIFO queues.
 
 ---
 

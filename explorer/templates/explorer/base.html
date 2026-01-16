@@ -39,6 +39,15 @@
                 </svg>
                 Dashboard
             </a>
+            {% if request.resolver_match.kwargs.connection_id %}
+            <a href="{% url 'playground' connection_id=request.resolver_match.kwargs.connection_id %}"
+                class="nav-link {% if request.resolver_match.url_name == 'playground' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="5 3 19 12 5 21 5 3" />
+                </svg>
+                Playground
+            </a>
+            {% endif %}
             <a href="{% url 'add_connection' %}"
                 class="nav-link {% if request.resolver_match.url_name == 'add_connection' %}active{% endif %}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

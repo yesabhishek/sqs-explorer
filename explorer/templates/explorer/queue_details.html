@@ -289,12 +289,226 @@
             </div>
             {% endif %}
         </div>
+
+        <!-- Load More Button -->
+        <div class="load-more-section" id="load-more-section">
+            <button class="btn btn-secondary btn-full" id="load-more-btn" onclick="loadMoreMessages()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                Load More Messages (10 at a time)
+            </button>
+            <p class="load-more-hint">Messages are peeked without consuming them from the queue</p>
+        </div>
+    </div>
+</div>
+
+<!-- Code Snippets Modal -->
+<div id="code-snippets-modal" class="modal" style="display: none;">
+    <div class="modal-backdrop" onclick="hideCodeSnippetsModal()"></div>
+    <div class="modal-content modal-large">
+        <div class="modal-header">
+            <h3>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+                    <polyline points="16 18 22 12 16 6" />
+                    <polyline points="8 6 2 12 8 18" />
+                </svg>
+                Python Code Snippets
+            </h3>
+            <button class="modal-close" onclick="hideCodeSnippetsModal()">&times;</button>
+        </div>
+        <div class="modal-body code-snippets-body">
+            <p class="code-intro">Copy these Python boto3 snippets to interact with this queue programmatically.</p>
+
+            <!-- Setup -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Setup (Required)</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('setup-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="setup-code">import boto3
+
+# Initialize SQS client
+sqs = boto3.client(
+    'sqs',
+    region_name='{{ connection.region }}',
+    aws_access_key_id='YOUR_ACCESS_KEY',
+    aws_secret_access_key='YOUR_SECRET_KEY'
+)
+
+QUEUE_URL = '{{ queue.queue_url }}'</pre>
+            </div>
+
+            <!-- Send Message -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Send Message</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('send-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="send-code"># Send a message to the queue
+response = sqs.send_message(
+    QueueUrl=QUEUE_URL,
+    MessageBody='{"your": "message"}',
+    DelaySeconds=0{% if queue.is_fifo %},
+    MessageGroupId='default',
+    MessageDeduplicationId='unique-id-here'{% endif %}
+)
+print(f"Message ID: {response['MessageId']}")</pre>
+            </div>
+
+            <!-- Receive Messages -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Receive Messages</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('receive-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="receive-code"># Receive messages from the queue
+response = sqs.receive_message(
+    QueueUrl=QUEUE_URL,
+    MaxNumberOfMessages=10,
+    WaitTimeSeconds=5,
+    VisibilityTimeout=30,
+    MessageAttributeNames=['All']
+)
+
+messages = response.get('Messages', [])
+for msg in messages:
+    print(f"ID: {msg['MessageId']}")
+    print(f"Body: {msg['Body']}")
+    print(f"Receipt: {msg['ReceiptHandle']}")</pre>
+            </div>
+
+            <!-- Delete Message -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Delete Message</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('delete-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="delete-code"># Delete a message after processing
+sqs.delete_message(
+    QueueUrl=QUEUE_URL,
+    ReceiptHandle=msg['ReceiptHandle']
+)
+print("Message deleted successfully")</pre>
+            </div>
+
+            <!-- Purge Queue -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Purge Queue (Delete All Messages)</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('purge-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="purge-code"># Purge all messages from the queue (CAUTION!)
+sqs.purge_queue(QueueUrl=QUEUE_URL)
+print("Queue purged - all messages deleted")</pre>
+            </div>
+
+            <!-- Get Queue Attributes -->
+            <div class="code-section">
+                <div class="code-header">
+                    <span class="code-title">Get Queue Attributes</span>
+                    <button class="btn btn-sm btn-ghost copy-code-btn" onclick="copyCodeSnippet('attributes-code')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                        Copy
+                    </button>
+                </div>
+                <pre class="code-block" id="attributes-code"># Get queue attributes
+response = sqs.get_queue_attributes(
+    QueueUrl=QUEUE_URL,
+    AttributeNames=['All']
+)
+
+attrs = response['Attributes']
+print(f"Messages Available: {attrs.get('ApproximateNumberOfMessages', 0)}")
+print(f"Messages In Flight: {attrs.get('ApproximateNumberOfMessagesNotVisible', 0)}")
+print(f"Messages Delayed: {attrs.get('ApproximateNumberOfMessagesDelayed', 0)}")</pre>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="hideCodeSnippetsModal()">Close</button>
+        </div>
     </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
+    // Code Snippets Modal
+    function showCodeSnippetsModal() {
+        document.getElementById('code-snippets-modal').style.display = 'flex';
+    }
+
+    function hideCodeSnippetsModal() {
+        document.getElementById('code-snippets-modal').style.display = 'none';
+    }
+
+    async function copyCodeSnippet(elementId) {
+        const codeElement = document.getElementById(elementId);
+        const code = codeElement.textContent;
+
+        try {
+            await navigator.clipboard.writeText(code);
+
+            // Find the button in the same code-section
+            const section = codeElement.closest('.code-section');
+            const btn = section.querySelector('.copy-code-btn');
+            const originalHTML = btn.innerHTML;
+
+            btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                <polyline points="20 6 9 17 4 12" />
+            </svg> Copied!`;
+            btn.classList.add('copied');
+
+            setTimeout(() => {
+                btn.innerHTML = originalHTML;
+                btn.classList.remove('copied');
+            }, 2000);
+        } catch (err) {
+            console.error('Failed to copy:', err);
+        }
+    }
+
     // Toggle message expansion
     function toggleMessageBody(card) {
         const body = card.querySelector('.message-body');
@@ -445,6 +659,167 @@
             btn.disabled = false;
             btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Refresh';
         }, 2000);
+    }
+
+    // Track seen message IDs to avoid duplicates
+    const seenMessageIds = new Set();
+    document.querySelectorAll('.message-card').forEach(card => {
+        seenMessageIds.add(card.dataset.messageId);
+    });
+
+    // Load more messages
+    async function loadMoreMessages() {
+        const btn = document.getElementById('load-more-btn');
+        btn.disabled = true;
+        btn.innerHTML = `<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+            <polyline points="23 4 23 10 17 10" />
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+        </svg> Loading...`;
+
+        try {
+            const response = await fetch("{% url 'load_more_messages' connection_id=connection_id %}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': '{{ csrf_token }}'
+                },
+                body: JSON.stringify({
+                    queue_url: '{{ queue.queue_url }}',
+                    seen_message_ids: Array.from(seenMessageIds)
+                })
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+
+                if (data.messages && data.messages.length > 0) {
+                    let container = document.querySelector('.messages-list');
+
+                    // If no message list exists yet, create one
+                    if (!container) {
+                        document.getElementById('messages-container').innerHTML = '<div class="messages-list"></div>';
+                        container = document.querySelector('.messages-list');
+                    }
+
+                    data.messages.forEach(msg => {
+                        if (!seenMessageIds.has(msg.message_id)) {
+                            seenMessageIds.add(msg.message_id);
+                            container.insertAdjacentHTML('beforeend', createMessageCard(msg));
+                        }
+                    });
+
+                    // Update message count
+                    document.getElementById('message-count').textContent = seenMessageIds.size;
+                    formatTimestamps();
+
+                    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                        <polyline points="20 6 9 17 4 12" />
+                    </svg> Loaded ${data.new_count} new messages!`;
+                } else {
+                    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                        <circle cx="12" cy="12" r="10" />
+                        <line x1="12" y1="16" x2="12" y2="12" />
+                        <line x1="12" y1="8" x2="12.01" y2="8" />
+                    </svg> No more new messages found`;
+                }
+            } else {
+                throw new Error('Failed to load messages');
+            }
+        } catch (error) {
+            btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="15" y1="9" x2="9" y2="15" />
+                <line x1="9" y1="9" x2="15" y2="15" />
+            </svg> Error loading messages`;
+        }
+
+        setTimeout(() => {
+            btn.disabled = false;
+            btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+            </svg> Load More Messages (10 at a time)`;
+        }, 2000);
+    }
+
+    // Create message card HTML
+    function createMessageCard(msg) {
+        const timestamp = msg.sent_timestamp ? `
+            <span class="meta-item" title="Sent Time">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                </svg>
+                <span class="timestamp" data-timestamp="${msg.sent_timestamp}"></span>
+            </span>` : '';
+
+        const receiveCount = msg.approximate_receive_count ? `
+            <span class="meta-item" title="Receive Count">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="23 4 23 10 17 10" />
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                </svg>
+                ${msg.approximate_receive_count}x received
+            </span>` : '';
+
+        const bodyPreview = msg.body ? (msg.body.length > 100 ? msg.body.substring(0, 100) + '...' : msg.body) : '';
+        const escapedBody = msg.body ? msg.body.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') : '';
+
+        return `
+            <div class="message-card" data-message-id="${msg.message_id}">
+                <div class="message-header" onclick="toggleMessageBody(this.parentElement)">
+                    <div class="message-info">
+                        <div class="message-id-row">
+                            <span class="message-id-label">Message ID</span>
+                            <code class="message-id-value">${msg.message_id}</code>
+                        </div>
+                        <div class="message-metadata">
+                            ${timestamp}
+                            ${receiveCount}
+                        </div>
+                    </div>
+                    <div class="message-actions">
+                        <span class="expand-icon" title="Expand/Collapse">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <polyline points="6 9 12 15 18 9" />
+                            </svg>
+                        </span>
+                    </div>
+                </div>
+                <div class="message-preview" onclick="toggleMessageBody(this.parentElement)">
+                    <code>${escapeHtml(bodyPreview)}</code>
+                </div>
+                <div class="message-body" style="display: none;">
+                    <div class="body-toolbar">
+                        <span class="body-label">Message Body</span>
+                        <button type="button" class="copy-btn" onclick="copyMessageBody(event, this)" title="Copy to clipboard">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                            </svg>
+                            Copy
+                        </button>
+                    </div>
+                    <div class="body-content">
+                        <pre class="message-json" data-raw="${escapedBody}"><code>${escapeHtml(msg.body || '')}</code></pre>
+                    </div>
+                    <div class="message-details-section">
+                        <div class="detail-row">
+                            <span class="detail-label">MD5 of Body</span>
+                            <code class="detail-value">${msg.md5_of_body || ''}</code>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    // Escape HTML
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
     }
 
     // Initialize on page load

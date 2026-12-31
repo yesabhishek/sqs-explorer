@@ -1,0 +1,39 @@
+@font-face { font-family: Geist; font-weight: 100 900; font-display: swap; src: url(../fonts/geist-latin-ext-wght-normal.woff2) format("woff2"); unicode-range: U+100-2AF, U+304, U+308, U+329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Geist; font-weight: 100 900; font-display: swap; src: url(../fonts/geist-latin-wght-normal.woff2) format("woff2"); unicode-range: U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Geist Mono"; font-weight: 100 900; font-display: swap; src: url(../fonts/geist-mono-latin-wght-normal.woff2) format("woff2"); }
+
+:root {
+  --ink: #15171c; --body: #4d515a; --muted: #62666e;
+  --line: #ecece9; --track: #dddeda; --border: #d5d6d3;
+  --soft: #f5f5f3; --panel: #f7f7f5; --hover: #f0f0ed; --press: #ecedea;
+  --blue: #2f5bff; --blue-text: #2450e8; --blue-tint: #f0f3ff;
+  --orange: #ee6a1f; --orange-text: #b8430a; --orange-tint: #fdeee4;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --mono: "Geist Mono", ui-monospace, monospace;
+}
+
+/* Base */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #fff; color: var(--ink); font: 400 16px/1.5 Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p, ol, ul, dl, dd, pre, fieldset { margin: 0; padding: 0; border: 0; }
+h1 { font-size: clamp(34px, 6vw, 44px); line-height: 1.1; font-weight: 500; letter-spacing: -.03em; text-wrap: balance; overflow-wrap: anywhere; }
+h2 { font-size: 22px; font-weight: 500; letter-spacing: -.01em; }
+h3, h4 { font-size: 16px; font-weight: 500; }
+ul, ol.plain { list-style: none; }
+a { color: inherit; }
+strong, .strong { font-weight: 500; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+button:disabled { cursor: default; }
+code, pre { font-family: var(--mono); font-size: 15px; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+svg { flex: none; }
+i { font-style: normal; }
+.small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.lead { margin-top: 12px; font-size: 18px; color: var(--muted); text-wrap: pretty; }
+.right { text-align: right; }
+.skip { position: absolute; left: 20px; top: -60px; z-index: 9; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: #fff; }
+.skip:focus { top: 12px; }
+.page { max-width: 1120px; margin: 0 auto; padding: 0 20px 56px; }
+.page.wide { max-width: 1200px; }

@@ -100,3 +100,23 @@ i { font-style: normal; }
 .down { transition: transform .3s var(--ease); color: var(--muted); }
 [aria-expanded="true"] > .down { transform: rotate(180deg); }
 .reveal { overflow: hidden; }
+
+/* Moving dots: messages on their way */
+.pipe { position: relative; height: 8px; }
+.pipe::before { content: ""; position: absolute; inset: 3px 0; background: var(--track); }
+.pipe i { position: absolute; left: calc(10% + var(--i, 0) * 80% / var(--n)); width: 8px; height: 8px; border-radius: 50%; background: var(--c); animation: run 3s linear infinite; animation-delay: calc(var(--i, 0) * -3s / var(--n)); }
+.n1 { --n: 1; } .n2 { --n: 2; } .n3 { --n: 3; } .n4 { --n: 4; } .n5 { --n: 5; }
+.pipe i:nth-child(2) { --i: 1; } .pipe i:nth-child(3) { --i: 2; } .pipe i:nth-child(4) { --i: 3; } .pipe i:nth-child(5) { --i: 4; }
+.nudge { animation: nudge 1.6s ease-in-out infinite; }
+.hops { display: inline-flex; gap: 5px; }
+.hops i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: hop 1.4s ease-in-out infinite; }
+.hops i:nth-child(2) { animation-delay: .12s; } .hops i:nth-child(3) { animation-delay: .24s; background: #8fa6ff; }
+h1 .hops { margin-left: 14px; }
+@keyframes run { from { left: 0; opacity: 0; } 10%, 90% { opacity: 1; } to { left: calc(100% - 8px); opacity: 0; } }
+@keyframes nudge { 0%, 100% { transform: none; } 50% { transform: translateX(5px); } }
+@keyframes hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-5px); } }
+@keyframes breathe { 50% { opacity: .45; } }
+
+.bones { display: grid; gap: 12px; padding-top: 8px; }
+.bones i { height: 68px; border-radius: 16px; background: var(--soft); animation: breathe 1.8s ease-in-out infinite; }
+.bones i:nth-child(2) { animation-delay: .15s; } .bones i:nth-child(3) { animation-delay: .3s; } .bones i:nth-child(4) { animation-delay: .45s; }

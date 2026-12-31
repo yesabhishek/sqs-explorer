@@ -1,0 +1,9 @@
+<dialog class="modal" id="{{ id }}" aria-labelledby="{{ id }}-title">
+<form data-action="{% if id == 'empty' %}{% url 'empty_queue' queue.name %}{% else %}{% url 'delete_queue' queue.name %}{% endif %}" data-then="{{ then }}">
+<h2 id="{{ id }}-title">{{ title }}</h2>
+<p>{{ says }}</p>
+<label class="field">Type {{ queue.name }} to confirm<input name="confirm" data-must-be="{{ queue.name }}" autocomplete="off" spellcheck="false" required></label>
+<p class="form-error" role="alert" hidden></p>
+<div class="modal-foot"><button class="ghost" type="button" data-close>Cancel</button><button class="primary danger-button" type="submit" disabled>{{ button }}</button></div>
+</form>
+</dialog>

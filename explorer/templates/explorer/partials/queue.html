@@ -1,0 +1,12 @@
+{% load words %}
+<section class="panel journey{% if not dlq %} short{% endif %}" aria-label="Where messages are">
+<div><div class="figure" data-count="{{ queue.waiting }}">{{ queue.waiting|comma }}</div><div>{% if holds_for %}Failed and set aside{% else %}Waiting{% endif %}</div></div>
+{% include "explorer/partials/pipe.html" with dots=queue.waiting|strip:4 colour="ink" %}
+<div class="busy"><div class="figure" data-count="{{ queue.busy }}">{{ queue.busy|comma }}</div><div>In progress</div></div>
+{% if dlq %}{% include "explorer/partials/pipe.html" with dots=dlq.waiting|strip:1 colour="orange" %}
+<div class="{% if dlq.waiting %}bad{% endif %}"><div class="figure" data-count="{{ dlq.waiting }}">{{ dlq.waiting|comma }}</div><div>Failed {{ queue.max_receives }} time{{ queue.max_receives|pluralize }}</div></div>{% endif %}
+</section>
+<div class="under">
+<p>{% if queue.delayed %}{{ queue.delayed|counted:"message" }} still on a delay. {% endif %}{% if dlq %}After {{ queue.max_receives }} failed {{ queue.max_receives|pluralize:"try,tries" }}, messages are set aside in <a href="{% url 'queue' dlq.name %}">{{ dlq.name }}</a> so they don’t block the rest.{% elif holds_for %}These failed too many times in {{ holds_for }}. Read them to see why, then retry them from {% for name in sources %}{% if not forloop.first %}{% if forloop.last %} or {% else %}, {% endif %}{% endif %}<a href="{% url 'queue' name %}">{{ name }}</a>{% endfor %}.{% else %}This queue doesn’t set failed messages aside. They keep coming back until they finish or expire.{% endif %}</p>
+{% if dlq.waiting %}<div class="actions"><a class="soft" href="{% url 'queue' dlq.name %}">Read the failed ones</a><button class="soft" type="button" data-post="{% url 'retry' queue.name %}" data-then="retried">Try them again</button></div>{% endif %}
+</div>

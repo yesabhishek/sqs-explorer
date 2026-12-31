@@ -1,0 +1,92 @@
+{% extends "explorer/base.html" %}
+{% load words %}
+{% block title %}{{ queue.name }} · SQS Explorer{% endblock %}
+{% block main %}
+<a class="back" href="{% url 'queues' %}">{% include "explorer/icons/arrow.html" %}All queues</a>
+<div class="heading tight"><h1>{{ queue.name }}</h1>{% if not holds_for %}<button class="primary" type="button" data-opens="send">Send a message</button>{% endif %}</div>
+<div data-live data-every="5">{% include "explorer/partials/queue.html" %}</div>
+
+<div class="tabs" role="tablist" aria-label="{{ queue.name }}">
+<button role="tab" type="button" id="tab-messages" aria-controls="messages" aria-selected="true">Messages</button>
+<button role="tab" type="button" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1">Settings</button>
+<button role="tab" type="button" id="tab-code" aria-controls="code" aria-selected="false" tabindex="-1">Code</button>
+</div>
+
+<section id="messages" role="tabpanel" aria-labelledby="tab-messages">
+<div class="under look">
+<p data-look-note>{% if queue.max_receives == 1 %}Careful: this queue gives each message 1 try, and looking uses it. Your app won’t get the messages you look at.{% elif queue.max_receives %}Looking counts as one of a message’s {{ queue.max_receives }} tries, so we only load messages when you ask.{% else %}Looking hides messages from your app for a moment, so we only load them when you ask.{% endif %}</p>
+<button class="soft" type="button" data-look="{% url 'look' queue.name %}"{% if queue.max_receives == 1 %} data-careful{% endif %}>Look at 10 messages</button>
+</div>
+<div class="split" hidden><div class="list" data-list></div><div class="reader" data-details></div></div>
+<p class="nothing" data-no-messages hidden></p>
+</section>
+
+<section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+<dl class="settings">
+<div><dt>Time to finish a message<span class="small">If your app takes longer, someone else can pick it up. AWS calls this visibility timeout.</span></dt><dd>{{ queue.visibility|duration }}</dd></div>
+<div><dt>Tries before it is set aside<span class="small">{% if queue.dlq_name %}Then it moves to {{ queue.dlq_name }}. {% endif %}AWS calls this max receive count.</span></dt><dd>{% if queue.max_receives %}{{ queue.max_receives }} {{ queue.max_receives|pluralize:"try,tries" }}{% else %}No limit{% endif %}</dd></div>
+<div><dt>How long messages are kept<span class="small">Unread messages are deleted after this. AWS calls this retention period.</span></dt><dd>{{ queue.retention|duration }}</dd></div>
+<div><dt>Delay on new messages<span class="small">How long a new message stays hidden first. AWS calls this delivery delay.</span></dt><dd>{{ queue.delay|duration }}</dd></div>
+<div><dt>Largest message<span class="small">AWS calls this maximum message size.</span></dt><dd>{{ queue.max_size|size }}</dd></div>
+<div><dt>Order<span class="small">{% if queue.fifo %}Messages in the same group come out in the order they went in.{% else %}Messages can arrive out of order, and once in a while twice.{% endif %}</span></dt><dd>{{ queue.kind }}</dd></div>
+<div><dt>Address<span class="small">Your code uses this to reach the queue. AWS calls this queue URL.</span></dt><dd class="address"><code>{{ queue.url }}</code><button class="ghost" type="button" data-copy="{{ queue.url }}">Copy</button></dd></div>
+</dl>
+<div class="danger">
+<div><h2>Empty this queue</h2><p>Deletes every message in it. The queue stays.</p></div><button class="soft" type="button" data-opens="empty">Empty queue</button>
+<div><h2>Delete this queue</h2><p>Deletes the queue and every message in it.</p></div><button class="soft bad" type="button" data-opens="delete">Delete queue</button>
+</div>
+</section>
+
+<section id="code" role="tabpanel" aria-labelledby="tab-code" hidden>
+<p class="intro">Paste this into a Python file to read from this queue. Install boto3 first with <code>pip install boto3</code>.</p>
+{% include "explorer/partials/code.html" with id="read-code" %}
+<pre id="read-code">import boto3
+
+sqs = boto3.client("sqs", region_name="{{ account.region }}")
+url = sqs.get_queue_url(QueueName="{{ queue.name }}")["QueueUrl"]
+
+reply = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=10)
+for message in reply.get("Messages", []):
+    print(message["Body"])
+    sqs.delete_message(QueueUrl=url, ReceiptHandle=message["ReceiptHandle"])</pre>
+<p class="intro">And this one sends a message to it.</p>
+{% include "explorer/partials/code.html" with id="send-code" %}
+<pre id="send-code">import json{% if queue.fifo %}
+import uuid{% endif %}
+
+import boto3
+
+sqs = boto3.client("sqs", region_name="{{ account.region }}")
+url = sqs.get_queue_url(QueueName="{{ queue.name }}")["QueueUrl"]
+
+sqs.send_message(
+    QueueUrl=url,
+    MessageBody=json.dumps({"hello": "world"}),{% if queue.fifo %}
+    MessageGroupId="default",  # messages in one group stay in order
+    MessageDeduplicationId=str(uuid.uuid4()),{% endif %}
+)</pre>
+</section>
+{% endblock %}
+{% block after %}
+<dialog class="sheet" id="send" aria-labelledby="send-title">
+<form data-action="{% url 'send' queue.name %}" data-then="sent">
+<div class="sheet-top"><h2 id="send-title">Send to {{ queue.name }}</h2><button class="ghost square" type="button" data-close aria-label="Close">{% include "explorer/icons/close.html" %}</button></div>
+<label class="field">What should the message say?
+<textarea name="body" rows="9" spellcheck="false" data-json required>{
+  "hello": "world"
+}</textarea>
+<span class="help" data-hint>This is valid JSON.</span></label>
+<div class="pair">
+<label class="field">How many copies?<input type="number" name="copies" min="1" max="10000" value="1" required></label>
+{% if queue.fifo %}<label class="field">Group<input name="group" value="default" maxlength="128"></label>
+{% else %}<label class="field">Wait before sending<select name="delay">{% for value, label in delays %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>{% endif %}
+</div>
+<p class="help" data-copies-tip hidden>Make each copy different: write <code>{index}</code>, <code>{uuid}</code> or <code>{timestamp}</code> in the message and we fill it in.</p>
+<p class="form-error" role="alert" hidden></p>
+<button class="primary big" type="submit" data-send>Send message</button>
+<p class="help">{% if queue.fifo %}Messages in the same group are handled in order.{% else %}Your app picks this up like any other message.{% endif %}</p>
+</form>
+</dialog>
+{% include "explorer/partials/confirm.html" with id="empty" title="Empty this queue?" says="Every message in it is deleted for good. This can take up to a minute." button="Empty queue" then="emptied" %}
+{% include "explorer/partials/confirm.html" with id="delete" title="Delete this queue?" says="The queue and every message in it are deleted for good." button="Delete queue" then="deleted" %}
+{% endblock %}

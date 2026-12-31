@@ -1,0 +1,119 @@
+"""A made-up account to look around in. It follows the same rules as the real one, and
+nothing it does leaves this process."""
+
+from __future__ import annotations
+
+import json
+import math
+import uuid
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+
+from django.core.cache import cache
+
+from .types import AwsError, Change, Links, Look, Message, Metrics, NewQueue, Partial, Party, Queue, Series
+
+LIFETIME = 60 * 60 * 2  # the sample account starts over after this long
+SLOW_FOR = timedelta(minutes=30)
+ACCOUNT = "123456789012"
+APP, FUNCTION, TOPIC, BUCKET = "App", "Lambda function", "SNS topic", "S3 bucket"
+
+LINKS = {
+    "image-resize": Links([Party("photo-uploads", BUCKET)], [Party("resize-worker", FUNCTION)]),
+    "orders": Links([Party("checkout-api", APP)], [Party("order-worker", FUNCTION)]),
+    "emails": Links([Party("order-events", TOPIC)], [Party("email-sender", FUNCTION)]),
+    "invoices.fifo": Links([Party("checkout-api", APP)], [Party("invoice-worker", APP)]),
+    "payments.fifo": Links([Party("checkout-api", APP)], [Party("payment-worker", FUNCTION)]),
+    "signups": Links([Party("web-app", APP)], [Party("welcome-worker", FUNCTION)]),
+}
+# Messages a minute, and the age of the oldest message in seconds.
+PACE = {
+    "image-resize": (40, 0),
+    "orders": (96, 64),
+    "emails": (60, 42),
+    "invoices.fifo": (6, 120),
+    "payments.fifo": (9, 0),
+}
+
+
+def make_queue(name: str, waiting: int = 0, busy: int = 0, dlq: str = "", **settings) -> Queue:
+    arn = f"arn:aws:sqs:us-east-1:{ACCOUNT}:"
+    return Queue(
+        name=name,
+        url=f"https://sqs.us-east-1.amazonaws.com/{ACCOUNT}/{name}",
+        arn=arn + name,
+        waiting=waiting,
+        busy=busy,
+        dlq_arn=arn + dlq if dlq else "",
+        max_receives=3 if dlq else None,
+        max_size=1048576,
+        **settings,
+    )
+
+
+def starting_queues() -> dict[str, Queue]:
+    kept = {"retention": 1209600}
+    queues = [
+        make_queue("image-resize", 20, 20, "image-resize-failed", visibility=60),
+        make_queue("orders", 128, 12, "orders-failed", visibility=120),
+        make_queue("emails", 42, 6),
+        make_queue("invoices.fifo", 14, 1),
+        make_queue("payments.fifo", 0, 2),
+        make_queue("signups"),
+        make_queue("image-resize-failed", 17, **kept),
+        make_queue("orders-failed", 3, **kept),
+    ]
+    return {queue.name: queue for queue in queues}
+
+
+@dataclass
+class State:
+    started: datetime = field(default_factory=lambda: datetime.now(UTC))
+    queues: dict[str, Queue] = field(default_factory=starting_queues)
+    sent: dict[str, list[Message]] = field(default_factory=dict)
+    gone: set[str] = field(default_factory=set)
+    emptied: dict[str, datetime] = field(default_factory=dict)
+
+    @property
+    def slowed(self) -> datetime:
+        return (self.started - SLOW_FOR).replace(second=0, microsecond=0)
+
+
+class DemoGateway:
+    def __init__(self, key: str):
+        self.key = f"demo:{key}"
+        self.state: State = cache.get(self.key) or State()
+
+    def _save(self):
+        cache.set(self.key, self.state, LIFETIME)
+
+    def _now(self, queue: Queue) -> Queue:
+        """The queue as it is this second: some counts drift, and image-resize keeps growing."""
+        now = datetime.now(UTC)
+        if queue.name == "image-resize":
+            since = self.state.emptied.get(queue.name, self.state.slowed)
+            return replace(queue, waiting=queue.waiting + int((now - since).total_seconds() / 60 * 28))
+        if queue.name in PACE and queue.waiting > 20:
+            return replace(queue, waiting=queue.waiting + round(4 * math.sin(now.timestamp() / 7)))
+        return queue
+
+    # Reading ---------------------------------------------------------------------------
+
+    def check(self) -> str:
+        self._save()
+        return ACCOUNT
+
+    def queues(self) -> tuple[list[Queue], int]:
+        found = [self._now(queue) for queue in self.state.queues.values()]
+        return found, len(found)
+
+    def queue(self, name: str) -> Queue:
+        if name not in self.state.queues:
+            raise AwsError("That queue no longer exists.", code="QueueDoesNotExist")
+        return self._now(self.state.queues[name])
+
+
+    # Messages --------------------------------------------------------------------------
+
+
+    # Queues ----------------------------------------------------------------------------

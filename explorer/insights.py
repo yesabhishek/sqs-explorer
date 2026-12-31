@@ -384,4 +384,110 @@ def transfer_events(transfers: list[Transfer]) -> list[Event]:
     ]
 
 
+def metric_events(queues: list[Queue], series: dict[str, Series]) -> list[Event]:
+    """Find the moments worth logging in a day of measurements."""
+    aside = dead_letter_names(queues)
+    sources: dict[str, list[Queue]] = {}
+    for queue in queues:
+        if queue.dlq_name:
+            sources.setdefault(queue.dlq_name, []).append(queue)
+    events: list[Event] = []
+    for name, found in series.items():
+        if name in aside:
+            events += failure_events(name, sources.get(name, []), found)
+        else:
+            events += pace_events(name, found)
+    return events
+
+
+def failure_events(dlq: str, sources: list[Queue], series: Series) -> list[Event]:
+    """Each stretch in which a failed queue grew becomes one event, stamped at its end."""
+    events, grew, last = [], 0.0, None
+    names = join([queue.name for queue in sources]) if sources else dlq
+    limits = {queue.max_receives for queue in sources}
+    tries = f"tried {limits.pop()} times" if len(limits) == 1 else "tried as often as allowed"
+    gap = timedelta(minutes=30)
+    previous = next((value for value in series.waiting if value is not None), None)
+    start: datetime | None = None
+
+    def close():
+        count = round(grew)
+        if count > 0 and start is not None and last is not None:
+            took = f"Over {duration((last - start).total_seconds())}" if last > start else f"Set aside in {dlq}"
+            events.append(
+                Event(
+                    at=last,
+                    what=f"{plural(count, 'message')} failed in {names}",
+                    more=took,
+                    source=MEASURED,
+                    detail=f"Each one was {tries}, then set aside in {dlq}. Open the queue to read them.",
+                    raw=f"CloudWatch: ApproximateNumberOfMessagesVisible, {dlq}",
+                    problem=True,
+                    queue=f"{names} {dlq}",
+                )
+            )
+
+    for time, value in zip(series.times, series.waiting, strict=True):
+        if value is None:
+            continue
+        if previous is not None and value > previous:
+            if last is not None and time - last > gap:
+                close()
+                grew, start = 0.0, None
+            start = start or time
+            grew += value - previous
+            last = time
+        previous = value
+    close()
+    return events
+
+
+def pace_events(name: str, series: Series) -> list[Event]:
+    """Falling behind and catching up. A state must hold for two points, so one odd
+    measurement doesn't fill the log."""
+    events, slow, streak = [], False, 0
+    points = list(zip(series.times, series.sent, series.deleted, strict=True))[:-1]  # the newest is still filling
+    for i, (_, sent, done) in enumerate(points):
+        behind = sent / series.minutes >= 1 and done < sent * 0.8
+        streak = streak + 1 if behind != slow else 0
+        if streak < 2:
+            continue
+        slow, streak = behind, 0
+        began = points[i - 1][0]
+        earlier = [d for _, _, d in points[max(0, i - 7) : i - 1]]
+        usual = round(sum(earlier) / (len(earlier) * series.minutes)) if earlier else 0
+        pace = round(done / series.minutes)
+        if slow:
+            more = (
+                f"Finished went from {usual:,} to {pace:,} a minute"
+                if usual > pace
+                else f"Only {pace:,} finished a minute"
+            )
+            events.append(
+                Event(
+                    at=began,
+                    what=f"{name} started falling behind",
+                    more=more,
+                    source=MEASURED,
+                    detail=f"{round(sent / series.minutes):,} a minute were arriving, more than were finished.",
+                    raw=f"CloudWatch: NumberOfMessagesDeleted, {name}",
+                    problem=True,
+                    queue=name,
+                )
+            )
+        else:
+            events.append(
+                Event(
+                    at=began,
+                    what=f"{name} caught up",
+                    more=f"Finishing {pace:,} a minute" if pace else "Nothing left to do",
+                    source=MEASURED,
+                    detail="It is finishing messages as fast as they arrive again.",
+                    raw=f"CloudWatch: NumberOfMessagesDeleted, {name}",
+                    queue=name,
+                )
+            )
+    return events
+
+
 # Chart ---------------------------------------------------------------------------------

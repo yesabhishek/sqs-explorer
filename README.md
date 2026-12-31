@@ -1,98 +1,88 @@
-<h1>SQS Explorer</h1>
-<p>
-  A modern, privacy-focused web interface for visualizing and exploring AWS SQS queues
-</p>
+# SQS Explorer
 
-<p>
-  <img src="https://img.shields.io/badge/Python-3.12+-blue.svg" alt="Python 3.12+">
-  <img src="https://img.shields.io/badge/Django-6.1+-green.svg" alt="Django 6.1+">
-  <img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License">
-  <img src="https://img.shields.io/badge/AWS-SQS-orange.svg" alt="AWS SQS">
-</p>
+**See what is moving through your AWS SQS queues, what is stuck, and why.**
 
----
+SQS Explorer is a small web app that runs on your own computer. It shows every queue in your AWS account as a picture you can read at a glance: who sends messages, how fast they arrive, how fast they get finished, who processes them, and which ones failed. It explains problems in plain words, so you don't need to be an AWS expert to use it.
 
-## Features
+![The Flow page. The headline says image-resize is falling behind. A chart shows finished messages dropping from 40 to 12 a minute, next to what changed and what to try.](docs/flow.png)
 
-### Core Features
-- **Privacy-First Design** — AWS credentials are stored only in browser sessions and automatically cleared when you close the browser. No server-side credential storage.
-- **Multi-Connection Support** — Connect to multiple AWS accounts and regions simultaneously from a single dashboard.
-- **Modern Dark UI** — Clean, responsive dark theme interface built with modern CSS.
+## Try it in a minute
 
-### Queue Management
-- **Queue Overview** — View all your SQS queues with message counts, status indicators, and quick actions.
-- **Queue Details** — Deep dive into queue configuration including visibility timeout, retention period, max message size, and more.
-- **Create Queues** — Create new standard or FIFO queues directly from the Playground with configurable settings.
-- **Delete Queues** — Remove queues with confirmation dialogs to prevent accidental deletion.
-- **Dead Letter Queue Insights** — Automatically detect and display DLQ associations with message counts.
+You don't need an AWS account. The sample queues are made up, and nothing real is touched.
 
-### Message Operations
-- **Message Preview** — Peek at messages in queues without consuming them (1-second visibility timeout).
-- **Send Messages** — Send individual messages with optional delay and FIFO-specific parameters (MessageGroupId, MessageDeduplicationId).
-- **Bulk Send** — Send up to 10,000 sample messages for stress testing with auto-generated JSON payloads.
-- **Poll Messages** — Receive messages with configurable batch size (1-10) and optional auto-delete after receiving.
-- **Load More Pagination** — Load additional messages beyond the initial 10 with deduplication.
-- **JSON Syntax Highlighting** — Message bodies are formatted with syntax highlighting for easy reading.
-- **Copy to Clipboard** — One-click copy for message bodies and Python code snippets.
-
-### Developer Tools
-- **Python Code Snippets** — Ready-to-use boto3 code for all operations (setup, create, send, receive, delete, purge).
-- **Real-Time Refresh** — AJAX-powered refresh buttons to update queue stats without page reloads.
-- **Queue Configuration Display** — View all queue attributes including ARN, URL, visibility timeout, and retention settings.
-
-### Playground
-- **Interactive Testing** — Send messages, poll queues, and test SQS operations in a dedicated playground environment.
-- **Queue Selector** — Quickly switch between queues for testing different configurations.
-- **FIFO Support** — Automatic detection and UI adaptation for FIFO queues.
-
----
-
-## Quick Start
-
-### Prerequisites
-
-- Python 3.12 or higher
-- pip or uv package manager
-- AWS IAM credentials with SQS access
-
-### Installation
+You need Python 3.12 or newer (3.15 is recommended).
 
 ```bash
-# Clone the repository
 git clone https://github.com/yesabhishek/sqs-explorer.git
+```
+
+```bash
 cd sqs-explorer
+```
 
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+```bash
+python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+```
 
-# Install dependencies
-pip install -r requirements.txt
-
-# Run migrations (for session storage)
-python manage.py migrate
-
-# Start the development server
+```bash
 python manage.py runserver
 ```
 
-Open your browser and navigate to `http://localhost:8000`
+Open <http://localhost:8000> and choose **Try it with sample queues**.
 
----
+On Windows, activate with `.venv\Scripts\activate` instead. If you use [uv](https://docs.astral.sh/uv/), `uv run manage.py runserver` does all of it. With Docker, run `docker compose up --build`.
 
-## Configuration
+## New to SQS?
 
-### Environment Variables
+A queue is a waiting line for work. One app puts messages in, another takes them out and handles them.
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `DJANGO_SECRET_KEY` | Django secret key for production | Auto-generated |
-| `DEBUG` | Enable debug mode | `True` |
-| `ALLOWED_HOSTS` | Comma-separated allowed hosts | `localhost,127.0.0.1` |
+| Word in the app | What it means | What AWS calls it |
+| --- | --- | --- |
+| Waiting | In line, not picked up yet | Visible messages |
+| In progress | Your app has it right now | In flight, not visible |
+| Failed | Tried too many times and set aside | Dead-letter queue |
+| Time to finish | How long your app gets before someone else may try | Visibility timeout |
+| Tries | How often it is attempted before it is set aside | Max receive count |
 
-### AWS IAM Permissions
+## What you can do
 
-Your AWS IAM user/role needs the following minimum permissions:
+### Flow: the whole picture
+
+The first page answers "is everything OK?" in one sentence. Open any queue to see its last hour, what we think is wrong, what changed just before it started, and what to try.
+
+### Queues: every queue in one list
+
+Search, show only the ones with failures, or create a new queue.
+
+![The Queues page, with a row of dots for each queue showing waiting, in progress and failed messages.](docs/queues.png)
+
+### Inside a queue
+
+Read messages, see each one's journey, retry the failed ones, send test messages (one or 10,000), and copy working Python code.
+
+![Inside a queue. Three numbers show waiting, in progress and failed. Below, a list of messages and the full content of one.](docs/queue.png)
+
+### Activity: everything that happened
+
+Slowdowns, failures, and who changed what in the last day, in one searchable list.
+
+![The Activity page, a list of events with the time, what happened and where we know it from.](docs/activity.png)
+
+It works on a phone too.
+
+<img src="docs/phone.png" alt="The Flow page on a phone" width="300">
+
+## Connect your AWS account
+
+1. In the AWS console, open **IAM**, then **Users**, and pick your user.
+2. Attach one of the policies below. The connect page has buttons to copy them.
+3. Under **Security credentials**, create an access key.
+4. Paste both values into SQS Explorer and pick your region.
+
+Temporary keys (they start with `ASIA`) work too. Add the session token.
+
+<details>
+<summary><strong>Policy: just look around</strong></summary>
 
 ```json
 {
@@ -104,7 +94,15 @@ Your AWS IAM user/role needs the following minimum permissions:
         "sqs:ListQueues",
         "sqs:GetQueueAttributes",
         "sqs:GetQueueUrl",
-        "sqs:ReceiveMessage"
+        "sqs:ReceiveMessage",
+        "sqs:ChangeMessageVisibility",
+        "cloudwatch:GetMetricData",
+        "cloudtrail:LookupEvents",
+        "cloudtrail:DescribeTrails",
+        "logs:FilterLogEvents",
+        "lambda:ListEventSourceMappings",
+        "sns:ListSubscriptions",
+        "events:ListRuleNamesByTarget"
       ],
       "Resource": "*"
     }
@@ -112,281 +110,102 @@ Your AWS IAM user/role needs the following minimum permissions:
 }
 ```
 
-> **Note**: For production, restrict the `Resource` to specific queue ARNs.
+</details>
 
----
+<details>
+<summary><strong>Policy: do everything</strong></summary>
 
-## Project Structure
+Use the policy above and add these actions:
 
-```
-sqs-explorer/
-├── explorer/                 # Main Django app
-│   ├── services/            # AWS SQS service layer
-│   │   └── sqs_service.py   # SQS API wrapper with boto3
-│   ├── templates/           # Django HTML templates
-│   │   └── explorer/
-│   │       ├── base.html
-│   │       ├── dashboard.html
-│   │       ├── queue_list.html
-│   │       ├── queue_details.html
-│   │       └── add_connection.html
-│   ├── static/              # CSS and JavaScript files
-│   ├── views.py             # View functions
-│   └── urls.py              # URL routing
-├── sqs_explorer/            # Django project settings
-│   ├── settings.py
-│   ├── urls.py
-│   └── wsgi.py
-├── manage.py
-├── requirements.txt
-└── pyproject.toml
+```json
+"sqs:SendMessage",
+"sqs:DeleteMessage",
+"sqs:CreateQueue",
+"sqs:DeleteQueue",
+"sqs:PurgeQueue",
+"sqs:StartMessageMoveTask"
 ```
 
----
+</details>
 
-## Docker Deployment
+Only the `sqs:` permissions are needed to get in. If one of the others is missing, the app still works and tells you what it can't show.
 
-### Build and Run with Docker
+## Good to know
 
-```dockerfile
-# Dockerfile
-FROM python:3.15-slim
+**Looking at a message counts as a try.** SQS has no way to read a message without receiving it. So the app never loads messages on its own, only when you press the button, and it hands them straight back. It warns you before a look would push messages into the failed queue.
 
-WORKDIR /app
+**SQS keeps no history.** The app pieces the story together from other places:
 
-# Install dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt "gunicorn>=27.0.1,<28"
+| What you see | Where it comes from |
+| --- | --- |
+| Counts and settings | SQS, right now |
+| Speed, and how old the oldest message is | CloudWatch, a minute or two behind |
+| Who changed what | CloudTrail, usually within 15 minutes |
+| Who processes a queue | Lambda triggers |
+| Who sends to a queue | SNS, EventBridge, and the queue's access policy |
 
-# Copy application
-COPY . .
+**AWS can't name every app.** If your own code sends to or reads from a queue, AWS doesn't record that by default, and the app says so. To see single sends and receives, turn on CloudTrail data events for SQS and send the trail to CloudWatch Logs. The Activity page has the steps. AWS charges for those events.
 
-# Collect static files
-RUN python manage.py collectstatic --noinput
+**It costs a little.** The app is free. AWS bills for the CloudWatch measurements it reads: usually a few cents an hour while a page is open, more with hundreds of queues. It stops asking when the tab is hidden.
 
-# Run migrations
-RUN python manage.py migrate
+**Limits.** The app loads up to 300 queues. Raise `MAX_QUEUES` if you have more.
 
-EXPOSE 8000
+## Your keys
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "sqs_explorer.wsgi:application"]
+- They are encrypted in a cookie in your browser. There is no database.
+- They are sent only to AWS. The page itself loads nothing from other websites.
+- They are forgotten when you close the browser, or after 12 hours. Some browsers bring back cookies when they reopen your tabs. Choose **Forget** on the connect page to be sure.
+
+## Settings
+
+All optional. Copy `.env.example` to `.env` to change them.
+
+| Name | What it does | Default |
+| --- | --- | --- |
+| `DJANGO_SECRET_KEY` | Encrypts the cookie | Made on first run, saved in `.secret_key` |
+| `ALLOWED_HOSTS` | Host names the app answers to | `localhost` |
+| `HTTPS` | Set to `True` when served over HTTPS | `False` |
+| `MAX_QUEUES` | Most queues to load | `300` |
+| `DEBUG` | Detailed error pages, for development only | `False` |
+| `AWS_ENDPOINT_URL` | Use LocalStack or another stand-in for AWS | AWS |
+
+### Sharing it with a team
+
+The app has no logins of its own. Each person connects with their own keys, and those keys pass through the server. If you host it for others, put it behind HTTPS and your own sign-in, then set `HTTPS`, `ALLOWED_HOSTS` and `DJANGO_SECRET_KEY`. Run one process: what the app remembers lives in memory.
+
+## Working on the code
+
+```bash
+uv sync
 ```
 
 ```bash
-# Build the image
-docker build -t sqs-explorer .
-
-# Run the container
-docker run -d \
-  -p 8000:8000 \
-  -e DJANGO_SECRET_KEY="your-secret-key-here" \
-  -e DEBUG="False" \
-  -e ALLOWED_HOSTS="your-domain.com,localhost" \
-  --name sqs-explorer \
-  sqs-explorer
-```
-
-### Docker Compose
-
-```yaml
-# docker-compose.yml
-version: '3.8'
-
-services:
-  web:
-    build: .
-    ports:
-      - "8000:8000"
-    environment:
-      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}
-      - DEBUG=False
-      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost}
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-```
-
----
-
-## Self-Hosted Cloud Deployment
-
-### AWS EC2 / Lightsail
-
-```bash
-# 1. Launch an EC2 instance (Ubuntu 22.04 recommended)
-# 2. SSH into your instance
-
-# Install dependencies
-sudo apt update
-sudo apt install -y python3.12 python3.12-venv python3-pip nginx
-
-# Clone and setup
-git clone https://github.com/yesabhishek/sqs-explorer.git
-cd sqs-explorer
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt gunicorn
-
-# Configure environment
-export DJANGO_SECRET_KEY="$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')"
-export DEBUG=False
-export ALLOWED_HOSTS="your-domain.com,your-ec2-ip"
-
-# Run migrations and collect static
-python manage.py migrate
-python manage.py collectstatic --noinput
-
-# Create systemd service
-sudo tee /etc/systemd/system/sqs-explorer.service << EOF
-[Unit]
-Description=SQS Explorer
-After=network.target
-
-[Service]
-User=$USER
-WorkingDirectory=$(pwd)
-Environment="DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY"
-Environment="DEBUG=False"
-Environment="ALLOWED_HOSTS=$ALLOWED_HOSTS"
-ExecStart=$(pwd)/.venv/bin/gunicorn --workers 3 --bind 127.0.0.1:8000 sqs_explorer.wsgi:application
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-# Start service
-sudo systemctl daemon-reload
-sudo systemctl enable sqs-explorer
-sudo systemctl start sqs-explorer
-```
-
-### Nginx Reverse Proxy
-
-```nginx
-# /etc/nginx/sites-available/sqs-explorer
-server {
-    listen 80;
-    server_name your-domain.com;
-
-    location /static/ {
-        alias /path/to/sqs-explorer/staticfiles/;
-    }
-
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
+uv run pytest
 ```
 
 ```bash
-# Enable site
-sudo ln -s /etc/nginx/sites-available/sqs-explorer /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl restart nginx
+uv run ruff check .
 ```
 
-### DigitalOcean App Platform
+The tests use [moto](https://github.com/getmoto/moto), a stand-in for AWS, so they never touch a real account.
 
-1. Fork/clone this repository to your GitHub account
-2. Create a new App in DigitalOcean App Platform
-3. Connect your GitHub repository
-4. Set the following:
-   - **Build Command**: `pip install -r requirements.txt && python manage.py collectstatic --noinput`
-   - **Run Command**: `gunicorn --worker-tmp-dir /dev/shm sqs_explorer.wsgi`
-5. Add environment variables:
-   - `DJANGO_SECRET_KEY`
-   - `DEBUG=False`
-   - `ALLOWED_HOSTS=your-app.ondigitalocean.app`
-
-### Railway / Render / Fly.io
-
-These platforms auto-detect Python apps. Simply:
-
-1. Push your code to GitHub
-2. Connect your repository to the platform
-3. Set the required environment variables
-4. Deploy!
-
-**Procfile** (optional, for Heroku-style platforms):
 ```
-web: gunicorn sqs_explorer.wsgi --log-file -
+explorer/
+  views.py          pages, live updates and actions
+  account.py        one connected account: caching and the log of what you did
+  insights.py       turns numbers into sentences, events and charts
+  messages.py       gets a message ready to show
+  sessions.py       the encrypted cookie
+  aws/gateway.py    every call to AWS
+  aws/demo.py       the sample account
+  templates/        HTML
+  static/           styles, scripts, fonts
 ```
 
----
-
-## Security Considerations
-
-### For Production Deployments
-
-1. **Always use HTTPS** — Set up SSL/TLS certificates (Let's Encrypt is free)
-
-2. **Set a strong SECRET_KEY** — Generate using:
-   ```bash
-   python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())'
-   ```
-
-3. **Restrict ALLOWED_HOSTS** — Only include your actual domain names
-
-4. **Use secure cookies** — Add to `settings.py` for production:
-   ```python
-   SESSION_COOKIE_SECURE = True
-   CSRF_COOKIE_SECURE = True
-   ```
-
-5. **Network Security** — Run behind a VPN or restrict access via firewall rules if only used internally
-
-6. **Credentials Never Stored** — By design, AWS credentials are only stored in signed browser session cookies and cleared on browser close
-
----
-
-## API Endpoints
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/` | GET | Dashboard with all connections |
-| `/connections/add/` | GET, POST | Add new AWS connection |
-| `/connections/<id>/remove/` | POST | Remove a connection |
-| `/connections/<id>/queues/` | GET | List all queues for a connection |
-| `/queues/<id>/<queue_url>/` | GET | Queue details and messages |
-| `/queues/<id>/<queue_url>/refresh/` | POST | AJAX refresh queue data |
-| `/connections/test/` | POST | Test connection without saving |
-
----
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
+Built with Python 3.15, Django 6.1, boto3 and [Motion](https://motion.dev). There is no JavaScript build step.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+MIT. The Geist fonts are under the [SIL Open Font License](explorer/static/explorer/fonts/LICENSE). Motion is MIT and Idiomorph is 0BSD.
 
----
-
-## Acknowledgments
-
-- Built with [Django](https://www.djangoproject.com/)
-- AWS SDK by [boto3](https://boto3.amazonaws.com/v1/documentation/api/latest/index.html)
-- Icons and design inspiration from AWS Console
-
----
-
-<p align="center">
-  Made with love for the AWS community
-</p>
+AWS and the AWS logo are trademarks of Amazon.com, Inc. This project is not made or endorsed by Amazon.

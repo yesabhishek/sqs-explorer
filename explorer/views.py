@@ -255,4 +255,19 @@ def delete_queue(request, name):
 # Activity ------------------------------------------------------------------------------
 
 
+@require_GET
+@vary_on_headers("X-Live")
+@needs_account
+def activity(request):
+    account = request.account
+    return live_page(
+        request,
+        "explorer/activity.html",
+        "explorer/partials/activity.html",
+        account.ready("queues", "day", "changes", "links", "transfers"),
+        lambda: {"activity": account.activity()},
+        {"query": request.GET.get("q", "")[:100], "section": "activity"},
+    )
+
+
 # Connecting ----------------------------------------------------------------------------

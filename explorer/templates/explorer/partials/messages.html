@@ -1,0 +1,16 @@
+<span data-spent="{{ last_try }}" hidden></span>
+{% for item in messages %}{% with message=item.message %}
+<button class="message" type="button" id="m-{{ message.id }}" data-message="{{ message.id }}" aria-pressed="false"{% if item.last_try %} data-last-try{% endif %}><span class="strong">{{ item.title }}</span><span class="small">{% if message.sent_at %}Sent <time datetime="{{ message.sent_at.isoformat }}" data-time="ago">{{ message.sent_at|date:"H:i" }} UTC</time>, {% endif %}{{ item.tries }}</span></button>
+<article class="panel detail" id="d-{{ message.id }}" data-detail="{{ message.id }}" aria-label="{{ item.title }}" hidden>
+<div class="detail-top"><h3>Message</h3><div><button class="ghost" type="button" data-copy="{{ message.body }}">Copy</button><button class="ghost bad" type="button" data-delete="{% url 'delete_message' queue.name %}" data-receipt="{{ message.receipt }}" data-id="{{ message.id }}">Delete</button></div></div>
+<pre class="body{% if not item.is_json %} plain{% endif %}">{% for kind, text in item.parts %}{% if kind %}<span class="{{ kind }}">{{ text }}</span>{% else %}{{ text }}{% endif %}{% endfor %}</pre>
+{% if message.attributes %}<dl class="extras">{% for name, value in message.attributes %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+<div class="story"><h4>Its journey so far</h4>
+<ol>
+{% if message.sent_at %}<li class="ink"><span>Sent by {{ message.sender }}</span><time datetime="{{ message.sent_at.isoformat }}" data-time="exact">{{ message.sent_at|date:"H:i:s" }} UTC</time></li>{% endif %}
+{% if message.first_received_at %}<li class="blue"><span>First picked up</span><time datetime="{{ message.first_received_at.isoformat }}" data-time="exact">{{ message.first_received_at|date:"H:i:s" }} UTC</time></li>{% endif %}
+<li class="{% if message.tries > 1 %}orange{% else %}blue{% endif %}"><span>Now {% if queue.max_receives %}on {% endif %}{{ item.tries }}</span><span>now</span></li>
+</ol></div>
+<p class="small id">ID {{ message.id }}{% if message.group %}<br>Group {{ message.group }}{% endif %}</p>
+</article>
+{% endwith %}{% endfor %}

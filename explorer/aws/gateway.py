@@ -48,6 +48,8 @@ CONFIG = Config(
 # Reading the service definitions is the slow part of making a client, so share them.
 LOADER = botocore.loaders.create_loader()
 
+SERVICE_NAMES = {"s3": "S3 bucket", "sns": "SNS topic", "events": "EventBridge rule"}
+
 
 @dataclass(frozen=True)
 class Credentials:
@@ -60,6 +62,10 @@ class Credentials:
 def chunks[T](items: list[T], size: int) -> Iterator[list[T]]:
     for start in range(0, len(items), size):
         yield items[start : start + size]
+
+
+def last_part(arn: str) -> str:
+    return re.split(r"[:/]", arn)[-1]
 
 
 class AwsGateway:
@@ -176,6 +182,55 @@ class AwsGateway:
         gaps = optional(fetch)
         return Partial({} if gaps else result, gaps)
 
+    def links(self, queues: list[Queue]) -> Partial[dict[str, Links]]:
+        """Work out who sends to each queue and who reads it, from what AWS will tell us."""
+        by_arn = {queue.arn: Links() for queue in queues}
+        gaps: list[Gap] = []
+
+        def add(arn: str, role: str, party: Party):
+            if arn in by_arn and party not in getattr(by_arn[arn], role):
+                getattr(by_arn[arn], role).append(party)
+
+        def functions():
+            with explained("lambda:ListEventSourceMappings"):
+                pages = self._client("lambda").get_paginator("list_event_source_mappings")
+                for page in pages.paginate(PaginationConfig={"MaxItems": 100 * MAX_PAGES}):
+                    for item in page["EventSourceMappings"]:
+                        # The ARN may end in :alias, so take the part after ":function:".
+                        name = item.get("FunctionArn", "").split(":function:")[-1].split(":")[0]
+                        state = item.get("State", "")
+                        off = state in {"Disabled", "Disabling"}
+                        kind = "Lambda function, turned off" if off else "Lambda function"
+                        add(item.get("EventSourceArn", ""), "readers", Party(name, kind))
+
+        def topics():
+            with explained("sns:ListSubscriptions"):
+                pages = self._client("sns").get_paginator("list_subscriptions")
+                for page in pages.paginate(PaginationConfig={"MaxItems": 100 * MAX_PAGES}):
+                    for item in page["Subscriptions"]:
+                        if item["Protocol"] == "sqs":
+                            add(item["Endpoint"], "senders", Party(last_part(item["TopicArn"]), "SNS topic"))
+
+        def rules():
+            client = self._client("events")
+
+            def one(queue: Queue):
+                with explained("events:ListRuleNamesByTarget"):
+                    found = client.list_rule_names_by_target(TargetArn=queue.arn)["RuleNames"]
+                return queue.arn, found
+
+            with ThreadPoolExecutor(5) as pool:
+                for arn, names in pool.map(one, queues):
+                    for name in names:
+                        add(arn, "senders", Party(name, "EventBridge rule"))
+
+        for lookup in (functions, topics, rules):
+            gaps += optional(lookup)
+        for queue in queues:
+            for party in senders_in_policy(queue.policy):
+                add(queue.arn, "senders", party)
+        return Partial({queue.name: by_arn[queue.arn] for queue in queues}, gaps)
+
 
     # Messages --------------------------------------------------------------------------
 
@@ -205,3 +260,24 @@ def metric_query(query_id: str, queue: str, metric: str, seconds: int) -> dict:
     dimensions = [{"Name": "QueueName", "Value": queue}]
     source = {"Namespace": "AWS/SQS", "MetricName": name, "Dimensions": dimensions}
     return {"Id": query_id, "MetricStat": {"Metric": source, "Period": seconds, "Stat": stat}, "ReturnData": True}
+
+
+def senders_in_policy(policy: str) -> list[Party]:
+    """Services a queue's access policy lets in, such as an S3 bucket that posts events."""
+    try:
+        statements = json.loads(policy or "{}").get("Statement", [])
+    except ValueError:
+        return []
+    found = []
+    for statement in statements if isinstance(statements, list) else [statements]:
+        if statement.get("Effect") != "Allow":
+            continue
+        for conditions in statement.get("Condition", {}).values():
+            for key, values in conditions.items():
+                if key.lower() != "aws:sourcearn":
+                    continue
+                for arn in values if isinstance(values, list) else [values]:
+                    service = arn.split(":")[2] if arn.count(":") >= 5 else ""
+                    if service in SERVICE_NAMES and "*" not in last_part(arn):
+                        found.append(Party(last_part(arn), SERVICE_NAMES[service]))
+    return found

@@ -82,6 +82,27 @@ class Series:
 
 
 @dataclass(frozen=True)
+class Message:
+    id: str
+    body: str
+    receipt: str
+    sent_at: datetime | None = None
+    first_received_at: datetime | None = None
+    tries: int = 1
+    sender: str = ""
+    group: str = ""
+    attributes: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass
+class Look:
+    """What one look at a queue brought back."""
+
+    new: list[Message]
+    last_try: int = 0  # messages, seen before or not, that this look left without another try
+
+
+@dataclass(frozen=True)
 class Gap:
     """Something AWS would not tell us, and why."""
 

@@ -179,6 +179,42 @@ def build_lanes(queues: list[Queue], series: dict[str, Series], links: dict[str,
     return sorted(lanes, key=lambda lane: (ORDER[lane.status], -(lane.arriving or 0), -lane.queue.waiting, lane.name))
 
 
+def headline(lanes: list[Lane]) -> tuple[str, str]:
+    """The one thing to know, and one sentence of support."""
+    if not lanes:
+        return "No queues here yet", "Create your first queue, or switch to another region."
+    stuck = [lane for lane in lanes if lane.status == STUCK]
+    behind = [lane for lane in lanes if lane.status == BEHIND]
+    failing = [lane for lane in lanes if lane.failed]
+    rest = " Your other queues are keeping up." if len(lanes) > len(stuck) + len(behind) else ""
+    if len(stuck) + len(behind) > 1:
+        names = [lane.name for lane in stuck + behind]
+        shown = join(names) if len(names) <= 3 else f"{join(names[:2])}, and {len(names) - 2} more"
+        return f"{len(names)} queues need attention", f"Work is piling up in {shown}.{rest}"
+    if stuck:
+        lane = stuck[0]
+        waiting = plural(lane.queue.waiting, "message")
+        return f"{lane.name} has stopped", f"{waiting} waiting and nothing is processing them.{rest}"
+    if behind:
+        lane = behind[0]
+        done = "none" if not lane.finished else f"only {max(1, round(lane.finished)):,}"
+        verb = "gets" if done == "only 1" else "get"
+        arrives = f"{plural(round(lane.arriving or 0), 'message')} arrive every minute"
+        return f"{lane.name} is falling behind", f"{arrives} and {done} {verb} finished.{rest}"
+    if failing:
+        total = sum(lane.failed for lane in failing)
+        names = [lane.name for lane in failing]
+        shown = join(names) if len(names) <= 3 else plural(len(names), "queue")
+        moving = "Everything else is moving." if len(lanes) > len(failing) else "New messages are still moving."
+        return f"{plural(total, 'failed message')} to look at", f"In {shown}. {moving}"
+    if all(lane.status == UNKNOWN for lane in lanes):
+        total = sum(lane.queue.waiting for lane in lanes)
+        return f"{plural(total, 'message')} waiting", "We can’t see how fast they move yet. The note below says why."
+    if all(lane.status == QUIET for lane in lanes):
+        return "All quiet", "No messages have moved in the last few minutes."
+    return "Everything is moving", "Every queue is keeping up with what arrives."
+
+
 # Activity ------------------------------------------------------------------------------
 
 

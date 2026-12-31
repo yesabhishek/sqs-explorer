@@ -77,3 +77,44 @@ class SendForm(forms.Form):
         if group and not re.fullmatch(r"[\w!\"#$%&'()*+,\-./:;<=>?@\[\\\]^`{|}~]+", group, re.ASCII):
             raise forms.ValidationError("A group name can’t have spaces or accents.")
         return group
+
+
+class NewQueueForm(forms.Form):
+    name = forms.CharField(max_length=80, error_messages={"required": "Give the queue a name."})
+    order = forms.ChoiceField(choices=[("standard", ""), ("fifo", "")])
+    set_aside = forms.BooleanField(required=False)
+    visibility = forms.TypedChoiceField(
+        choices=[
+            (30, "30 seconds"),
+            (60, "1 minute"),
+            (120, "2 minutes"),
+            (300, "5 minutes"),
+            (900, "15 minutes"),
+            (3600, "1 hour"),
+            (43200, "12 hours"),
+        ],
+        coerce=int,
+    )
+    retention = forms.TypedChoiceField(
+        choices=[(86400, "1 day"), (345600, "4 days"), (604800, "7 days"), (1209600, "14 days")],
+        coerce=int,
+        initial=345600,
+    )
+
+    def clean(self):
+        data = super().clean()
+        name = data.get("name", "").removesuffix(".fifo")
+        # Leave room for "-failed" and ".fifo" inside the 80 characters SQS allows.
+        if name and not re.fullmatch(r"[\w-]{1,68}", name, re.ASCII):
+            self.add_error("name", "Use up to 68 letters, numbers, dashes and underscores.")
+        data["name"] = name + (".fifo" if data.get("order") == "fifo" else "")
+        return data
+
+    def new_queue(self) -> NewQueue:
+        data = self.cleaned_data
+        return NewQueue(
+            name=data["name"],
+            visibility=data["visibility"],
+            retention=data["retention"],
+            max_receives=3 if data["set_aside"] else 0,
+        )

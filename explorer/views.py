@@ -271,3 +271,62 @@ def activity(request):
 
 
 # Connecting ----------------------------------------------------------------------------
+
+
+@never_cache
+def connect(request):
+    if request.method != "POST":
+        context = {
+            "connections": connections.all_connections(request),
+            "current": request.session.get(connections.CURRENT),
+            "regions": regions().items(),
+            "policies": [
+                ("Just look around", "See queues, speed and history, and read messages", permissions.LOOK_AROUND),
+                ("Do everything", "Also send, retry, delete and create", permissions.DO_EVERYTHING),
+            ],
+        }
+        return render(request, "explorer/connect.html", context)
+
+    form = ConnectForm(request.POST)
+    if not form.is_valid():
+        return refuse(first_error(form))
+    before = dict(request.session.items())
+    try:
+        account = connections.add(request, form.connection())
+        account.gateway.check()
+        return JsonResponse({"queues": account.total()})
+    except AwsError as error:
+        message = error.message
+    except SessionTooLarge:
+        message = "There’s no room for another account. Remove one below first."
+    # Only keep connections that work.
+    request.session.clear()
+    request.session.update(before)
+    return refuse(message)
+
+
+@require_POST
+def connect_sample(request):
+    try:
+        account = connections.add(request, {"demo": True, "name": "Sample queues", "region": "us-east-1"})
+    except SessionTooLarge:
+        return redirect("connect")
+    account.gateway.check()
+    return redirect("flow")
+
+
+@require_POST
+def use_connection(request):
+    connections.use(request, request.POST.get("id", ""))
+    return redirect("flow")
+
+
+@require_POST
+def remove_connection(request):
+    connections.remove(request, request.POST.get("id", ""))
+    return redirect("connect")
+
+
+@require_GET
+def health(request):
+    return HttpResponse("ok", content_type="text/plain")

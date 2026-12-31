@@ -1,0 +1,47 @@
+{% extends "explorer/base.html" %}
+{% load static %}
+{% block title %}Connect to AWS · SQS Explorer{% endblock %}
+{% block main %}
+<div class="columns">
+<div class="connect-main">
+<h1>{% if connections %}Your accounts{% else %}See what’s in your queues{% endif %}</h1>
+<p class="lead">{% if connections %}Switch between them, or connect another.{% else %}Connect to AWS, or look around with sample queues first.{% endif %}</p>
+{% if connections %}<ul class="accounts">
+{% for item in connections %}<li{% if item.id == current %} class="on"{% endif %}>
+<form method="post" action="{% url 'use_connection' %}">{% csrf_token %}<input type="hidden" name="id" value="{{ item.id }}"><button type="submit"><span class="strong">{{ item.name }}</span><span class="small">{% if item.demo %}Not a real account{% else %}{{ item.region }}, key ending {{ item.access_key|slice:"-4:" }}{% endif %}{% if item.id == current %} · In use{% endif %}</span></button></form>
+<form method="post" action="{% url 'remove_connection' %}">{% csrf_token %}<input type="hidden" name="id" value="{{ item.id }}"><button class="ghost" type="submit" aria-label="Forget {{ item.name }}">Forget</button></form>
+</li>{% endfor %}
+</ul>{% endif %}
+<form method="post" action="{% url 'connect_sample' %}">{% csrf_token %}<button class="sample" type="submit"><span><span class="strong">{% if connections %}Look at the sample queues{% else %}Try it with sample queues{% endif %}</span><span class="small">No AWS account needed. Nothing real is touched.</span></span>{% include "explorer/icons/arrow.html" %}</button></form>
+
+<form class="connect" data-connect="{% url 'connect' %}">
+<h2><img class="aws large" src="{% static 'explorer/img/aws.svg' %}" alt="AWS" width="46" height="32">{% if connections %}Connect another account{% else %}Connect your account{% endif %}</h2>
+<label class="field">Access key ID<input name="access_key" placeholder="Starts with AKIA or ASIA" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+<label class="field">Secret access key<input type="password" name="secret_key" placeholder="40 characters" autocomplete="off"></label>
+<div data-token hidden><label class="field">Session token<input type="password" name="token" autocomplete="off"><span class="help">Keys that start with ASIA are temporary and need this too.</span></label></div>
+<div class="pair">
+<label class="field">Region<select name="region">{% for code, name in regions %}<option value="{{ code }}"{% if code == "us-east-1" %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label class="field">What to call it<input name="name" placeholder="Production" maxlength="40" autocomplete="off"></label>
+</div>
+<button class="primary big" type="submit"><span data-label>Connect</span><span class="hops" aria-hidden="true" hidden><i></i><i></i><i></i></span></button>
+<a class="primary big done" href="{% url 'flow' %}" hidden><span></span>{% include "explorer/icons/arrow.html" %}</a>
+<p class="form-error" role="alert" hidden></p>
+<p class="help">Your keys are encrypted, sent only to AWS, and forgotten when you close the browser or after 12 hours.</p>
+</form>
+</div>
+
+<aside class="panel guide">
+<h2>Where to find your keys</h2>
+<ol>
+<li>Open <a href="https://console.aws.amazon.com/iam/home#/users" target="_blank" rel="noreferrer">Users in the AWS console</a>.</li>
+<li>Pick your user, then open the <strong>Security credentials</strong> tab.</li>
+<li>Choose <strong>Create access key</strong> and copy both values here. AWS shows the secret only once.</li>
+</ol>
+<h3 id="permissions">What do you want to do?</h3>
+<p class="small">Your user needs permission for it. Copy the right policy and attach it to your user.</p>
+{% for name, help, policy in policies %}<button class="policy" type="button" data-copy="{{ policy }}"><span><span class="strong">{{ name }}</span><span class="small">{{ help }}</span></span><span class="copy-label" data-copy-label>Copy policy</span></button>{% endfor %}
+<h3>What does it cost?</h3>
+<p class="small">The app is free. AWS bills for the measurements it reads, usually a few cents an hour while a page is open.</p>
+</aside>
+</div>
+{% endblock %}

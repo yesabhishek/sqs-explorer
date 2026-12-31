@@ -1,0 +1,47 @@
+"""The plain data the rest of the app works with. Nothing here knows about boto3."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Protocol
+
+
+class AwsError(Exception):
+    """An AWS call failed. The message is written for the person using the app."""
+
+    def __init__(self, message: str, *, code: str = "", action: str = ""):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+        self.action = action
+
+
+@dataclass(frozen=True)
+class Queue:
+    name: str
+    url: str
+    arn: str
+    waiting: int = 0
+    busy: int = 0
+    delayed: int = 0
+    visibility: int = 30
+    retention: int = 345600
+    delay: int = 0
+    wait_time: int = 0
+    max_size: int = 262144
+    max_receives: int | None = None
+    dlq_arn: str = ""
+    policy: str = ""
+
+    @property
+    def fifo(self) -> bool:
+        return self.name.endswith(".fifo")
+
+    @property
+    def kind(self) -> str:
+        return "Strict order (FIFO)" if self.fifo else "Any order"
+
+    @property
+    def dlq_name(self) -> str:
+        return self.dlq_arn.rsplit(":", 1)[-1] if self.dlq_arn else ""

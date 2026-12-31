@@ -47,6 +47,13 @@ class Flow:
     gaps: list[Gap] = field(default_factory=list)
 
 
+@dataclass
+class Activity:
+    events: list[insights.Event]
+    gaps: list[Gap]
+    has_message_log: bool
+
+
 class Account:
     def __init__(self, connection: dict):
         self.id: str = connection["id"]
@@ -144,6 +151,30 @@ class Account:
         explanation = insights.explain(lane, series, changes, datetime.now(UTC))
         return lane, explanation, insights.draw(series, late=lane.problem) if series else None
 
+    def activity(self) -> Activity:
+        queues = self.queues()
+        aside = insights.dead_letter_names(queues)
+        wanted = {queue.name: ("waiting",) if queue.name in aside else ("sent", "deleted") for queue in queues}
+        with ThreadPoolExecutor(4) as pool:
+            day = pool.submit(self._recall, "day", 300, lambda: self.gateway.series(wanted, hours=24, minutes=5))
+            changes, links = pool.submit(self._changes), pool.submit(self._links, queues)
+            transfers = pool.submit(self._transfers)
+        readers: dict[str, list[str]] = {}
+        for queue, link in links.result().data.items():
+            for party in link.readers:
+                readers.setdefault(party.name, []).append(queue)
+        mine = cache.get(f"{self.key}:log") or []
+        history = [
+            event
+            for event in insights.change_events(changes.result().data, readers)
+            if not any(same_action(event, own) for own in mine)
+        ]
+        recorded = transfers.result().data
+        events = mine + history + insights.metric_events(queues, day.result().data)
+        events += insights.transfer_events(recorded or [])
+        events.sort(key=lambda event: event.at, reverse=True)
+        gaps = day.result().gaps + changes.result().gaps + links.result().gaps
+        return Activity(events[:500], gaps, recorded is not None)
 
     def queue(self, name: str) -> Queue:
         return self.gateway.queue(name)
@@ -154,6 +185,15 @@ class Account:
 
 
     # Changing --------------------------------------------------------------------------
+
+
+def same_action(event: insights.Event, own: insights.Event) -> bool:
+    """CloudTrail also records what this app does. Show each of those once."""
+    return (
+        event.raw.rsplit(" ", 1)[-1] == own.raw.rsplit(":", 1)[-1]
+        and bool(set(event.queue.split()) & set(own.queue.split()))
+        and abs(event.at - own.at) < timedelta(minutes=2)
+    )
 
 
 def with_apps(links: dict[str, Links], transfers: list[Transfer] | None) -> dict[str, Links]:

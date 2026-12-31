@@ -397,3 +397,25 @@ async function copy(button) {
   }
   setTimeout(() => { label.textContent = before; }, 1600);
 }
+
+// Tabs ---------------------------------------------------------------------------------
+
+function pickTab(tab, focus = false) {
+  for (const other of $$('[role="tab"]')) {
+    const on = other === tab;
+    other.setAttribute("aria-selected", on);
+    other.tabIndex = on ? 0 : -1;
+    const panel = document.getElementById(other.getAttribute("aria-controls"));
+    panel.hidden = !on;
+    if (on) motion.rise(panel);
+  }
+  if (focus) tab.focus();
+}
+
+document.addEventListener("keydown", (event) => {
+  const tab = event.target.closest?.('[role="tab"]');
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!tab || !step) return;
+  const tabs = $$('[role="tab"]');
+  pickTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length], true);
+});

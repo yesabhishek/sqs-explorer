@@ -404,6 +404,9 @@ class AwsGateway:
         with ThreadPoolExecutor(1 if queue.fifo else WORKERS) as pool:
             return sum(pool.map(one, batches(bodies)))
 
+    def delete_message(self, queue: Queue, receipt: str) -> None:
+        with explained("sqs:DeleteMessage"):
+            self.sqs.delete_message(QueueUrl=queue.url, ReceiptHandle=receipt)
 
     # Queues ----------------------------------------------------------------------------
 
@@ -426,6 +429,13 @@ class AwsGateway:
             self.sqs.create_queue(QueueName=new.name, Attributes=attributes)
         return new.name
 
+    def delete(self, queue: Queue) -> None:
+        with explained("sqs:DeleteQueue"):
+            self.sqs.delete_queue(QueueUrl=queue.url)
+
+    def empty(self, queue: Queue) -> None:
+        with explained("sqs:PurgeQueue"):
+            self.sqs.purge_queue(QueueUrl=queue.url)
 
     def retry(self, queue: Queue, dlq: Queue) -> None:
         with explained("sqs:StartMessageMoveTask"):

@@ -57,6 +57,11 @@ class Credentials:
     token: str = ""
 
 
+def chunks[T](items: list[T], size: int) -> Iterator[list[T]]:
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
 class AwsGateway:
     def __init__(self, credentials: Credentials):
         self.credentials = credentials
@@ -142,8 +147,61 @@ class AwsGateway:
             url = self.sqs.get_queue_url(QueueName=name)["QueueUrl"]
         return self._describe(url)
 
+    def series(self, wanted: dict[str, Metrics], *, hours: int, minutes: int) -> Partial[dict[str, Series]]:
+        """`wanted` maps queue names to the measurements to fetch. AWS charges for each one."""
+        end = datetime.now(UTC).replace(second=0, microsecond=0)
+        end -= timedelta(minutes=end.minute % minutes)
+        count = hours * 60 // minutes
+        times = [end - timedelta(minutes=minutes * (count - i)) for i in range(count)]
+        slot = {time: i for i, time in enumerate(times)}
+        result = {name: Series.blank(times, minutes) for name in wanted}
+        queries, target = [], {}
+        for n, (name, metrics) in enumerate(wanted.items()):
+            for metric in metrics:
+                query_id = f"{metric}_{n}"
+                target[query_id] = getattr(result[name], metric)
+                queries.append(metric_query(query_id, name, metric, minutes * 60))
+
+        def fetch():
+            pages = self._client("cloudwatch").get_paginator("get_metric_data")
+            for group in chunks(queries, 500):
+                with explained("cloudwatch:GetMetricData"):
+                    for page in pages.paginate(MetricDataQueries=group, StartTime=times[0], EndTime=end):
+                        for found in page["MetricDataResults"]:
+                            for time, value in zip(found["Timestamps"], found["Values"], strict=False):
+                                index = slot.get(time.astimezone(UTC))
+                                if index is not None:
+                                    target[found["Id"]][index] = value
+
+        gaps = optional(fetch)
+        return Partial({} if gaps else result, gaps)
+
 
     # Messages --------------------------------------------------------------------------
 
 
     # Queues ----------------------------------------------------------------------------
+
+
+def optional(call: Callable[[], None]) -> list[Gap]:
+    """Run something the app can live without, and note what went wrong if it fails."""
+    try:
+        call()
+    except AwsError as error:
+        return [Gap(error.action, error.message, denied=error.code in DENIED)]
+    return []
+
+
+METRICS = {
+    "sent": ("NumberOfMessagesSent", "Sum"),
+    "deleted": ("NumberOfMessagesDeleted", "Sum"),
+    "waiting": ("ApproximateNumberOfMessagesVisible", "Maximum"),
+    "oldest": ("ApproximateAgeOfOldestMessage", "Maximum"),
+}
+
+
+def metric_query(query_id: str, queue: str, metric: str, seconds: int) -> dict:
+    name, stat = METRICS[metric]
+    dimensions = [{"Name": "QueueName", "Value": queue}]
+    source = {"Namespace": "AWS/SQS", "MetricName": name, "Dimensions": dimensions}
+    return {"Id": query_id, "MetricStat": {"Metric": source, "Period": seconds, "Stat": stat}, "ReturnData": True}

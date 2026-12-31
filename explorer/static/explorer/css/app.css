@@ -71,3 +71,32 @@ i { font-style: normal; }
 .account .region, .account .down { color: var(--muted); }
 .aws { flex: none; width: 34px; height: 24px; object-fit: cover; }
 .aws.large { width: 46px; height: 32px; }
+
+/* Shared pieces */
+.heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 24px; padding: 40px 0 36px; }
+.heading > div:first-child { flex: 1 1 440px; min-width: 0; }
+.heading.tight { align-items: center; padding: 8px 0 28px; }
+.heading.tight h1 { flex: 1 1 300px; }
+.updated { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--muted); }
+.panel { padding: 24px 28px; border-radius: 20px; background: var(--panel); }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.ink { --c: var(--ink); } .blue { --c: var(--blue); } .orange { --c: var(--orange); }
+.dot, .strip i { background: var(--c); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 14px; }
+.key { display: flex; align-items: center; gap: 8px; }
+.key::before { content: ""; width: 14px; height: 2px; background: var(--c); }
+.key[class*="dot-"]::before { width: 8px; height: 8px; border-radius: 50%; }
+.dot-ink { --c: var(--ink); } .dot-blue { --c: var(--blue); } .dot-orange { --c: var(--orange); }
+.foot { padding-top: 20px; font-size: 14px; color: var(--muted); }
+.foot .end { margin-left: auto; }
+.nothing { padding: 48px 0; text-align: center; color: var(--muted); }
+.notice, .callout { margin-top: 28px; padding: 24px 28px; border-radius: 20px; background: var(--blue-tint); }
+.notice h2, .callout h2 { font-size: 18px; }
+.notice p, .callout p { margin-top: 6px; max-width: 70ch; color: var(--body); }
+.callout ol { display: grid; gap: 8px; padding: 4px 0 0 22px; }
+.empty-state { display: flex; flex-wrap: wrap; gap: 8px; }
+.block-error { padding: 40px 0; }
+.block-error .actions { margin-top: 24px; }
+.down { transition: transform .3s var(--ease); color: var(--muted); }
+[aria-expanded="true"] > .down { transform: rotate(180deg); }
+.reveal { overflow: hidden; }

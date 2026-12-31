@@ -419,3 +419,71 @@ document.addEventListener("keydown", (event) => {
   const tabs = $$('[role="tab"]');
   pickTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length], true);
 });
+
+// One listener for every button, so parts that arrive later work too -------------------
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const data = button.dataset;
+  if ("lane" in data) toggleLane(button);
+  else if ("expand" in data) {
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", open);
+    motion.reveal(detailOf(button), open);
+    if (button.classList.contains("link")) button.textContent = open ? "Hide the steps" : "Show me how";
+  } else if ("filter" in data) pickFilter(button);
+  else if ("opens" in data) motion.openDialog(document.getElementById(data.opens));
+  else if ("close" in data) motion.closeDialog(button.closest("dialog"));
+  else if ("look" in data) look(button);
+  else if ("message" in data) showMessage(button);
+  else if ("delete" in data) deleteMessage(button);
+  else if ("post" in data) press(button);
+  else if ("copy" in data || "copyFrom" in data) copy(button);
+  else if ("reload" in data) location.reload();
+  else if (button.getAttribute("role") === "tab") pickTab(button);
+});
+
+document.addEventListener("submit", (event) => {
+  const form = event.target;
+  if (form.dataset.action || form.dataset.connect) {
+    event.preventDefault();
+    if (form.dataset.connect) connect(form);
+    else submit(form);
+  }
+});
+
+document.addEventListener("input", (event) => {
+  const input = event.target;
+  if (input.matches("[data-search]")) filter();
+  if (input.form?.querySelector("[data-send]")) checkSend(input.form);
+  if (input.name === "access_key") $("[data-token]").hidden = !/^\s*ASIA/i.test(input.value);
+  if (input.dataset.mustBe) $('[type="submit"]', input.form).disabled = input.value.trim() !== input.dataset.mustBe;
+});
+
+for (const dialog of $$("dialog")) {
+  // Escape closes with the same animation as the button.
+  dialog.addEventListener("cancel", (event) => { event.preventDefault(); motion.closeDialog(dialog); });
+  dialog.addEventListener("pointerdown", (event) => {
+    const box = dialog.getBoundingClientRect();
+    const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+    if (event.target === dialog && outside) motion.closeDialog(dialog);
+  });
+}
+
+if (new URLSearchParams(location.search).has("new") && $("#new-queue")) motion.openDialog($("#new-queue"));
+
+// Start, now that everything above exists ----------------------------------------------
+
+if (live) {
+  localTimes(live);
+  if ($(".skeleton", live)) refresh();
+  else settle(true);
+  const every = Number(live.dataset.every) * 1000;
+  setInterval(() => {
+    const age = Date.now() - updatedAt;
+    if (!document.hidden && age >= every) refresh();
+    const text = age < 5000 ? "Updated just now" : `Updated ${ago(updatedAt)}`;
+    for (const element of $$("[data-updated]")) if (age < every * 3) element.textContent = text;
+  }, 1000);
+}

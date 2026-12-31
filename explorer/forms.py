@@ -7,6 +7,11 @@ from django import forms
 from .aws.regions import regions
 from .aws.types import NewQueue
 
+MAX_BODY = 1024 * 1024
+DELAYS = [(0, "Send now"), (10, "10 seconds"), (60, "1 minute"), (300, "5 minutes"), (900, "15 minutes")]
+# SQS rejects any other control character.
+NOT_ALLOWED = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]")
+
 
 def first_error(form: forms.Form) -> str:
     return next(iter(form.errors.values()))[0]
@@ -44,3 +49,31 @@ class ConnectForm(forms.Form):
         if data["token"]:
             found["token"] = data["token"]
         return {**found, "name": data["name"] or "My account"}
+
+
+class SendForm(forms.Form):
+    body = forms.CharField(strip=False, error_messages={"required": "Type something to send."})
+    copies = forms.IntegerField(
+        min_value=1,
+        max_value=10000,
+        error_messages=dict.fromkeys(("required", "invalid", "min_value", "max_value"), "Send 1 to 10,000 copies."),
+    )
+    delay = forms.TypedChoiceField(choices=DELAYS, coerce=int, required=False, empty_value=0)
+    group = forms.CharField(required=False, max_length=128)
+
+    def clean_body(self):
+        # Browsers send Windows line endings from a text box.
+        body = self.cleaned_data["body"].replace("\r\n", "\n")
+        if not body.strip():
+            raise forms.ValidationError("Type something to send.")
+        if len(body.encode(errors="replace")) > MAX_BODY:
+            raise forms.ValidationError("That’s over 1 MB, the most SQS takes in one message.")
+        if NOT_ALLOWED.search(body):
+            raise forms.ValidationError("The message has a hidden character SQS doesn’t accept. Try retyping it.")
+        return body
+
+    def clean_group(self):
+        group = self.cleaned_data["group"]
+        if group and not re.fullmatch(r"[\w!\"#$%&'()*+,\-./:;<=>?@\[\\\]^`{|}~]+", group, re.ASCII):
+            raise forms.ValidationError("A group name can’t have spaces or accents.")
+        return group

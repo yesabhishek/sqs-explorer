@@ -278,3 +278,28 @@ dialog h2 { font-size: 24px; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .toasts { position: fixed; left: 0; right: 0; bottom: 24px; z-index: 5; display: grid; justify-items: center; gap: 8px; padding: 0 20px; pointer-events: none; }
 .toast { max-width: 520px; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: #fff; }
+
+/* Connect */
+.columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 48px 80px; padding-top: 48px; }
+.connect-main { flex: 1 1 420px; min-width: 0; }
+.connect-main > .lead { margin: 14px 0 32px; }
+.accounts { padding-bottom: 16px; }
+.accounts li { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 0; border: 1px solid var(--line); border-radius: 16px; margin-bottom: 8px; transition: border-color .18s; }
+.accounts li:hover { border-color: var(--border); }
+.accounts .on { border-color: var(--blue); }
+.accounts form:first-child { flex: 1; }
+.accounts form:first-child button { width: 100%; padding: 14px 18px; text-align: left; overflow-wrap: anywhere; }
+.sample { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 18px 20px; border-radius: 16px; background: var(--blue-tint); text-align: left; transition: background .18s; }
+.sample:hover { background: #e5ebff; }
+.sample .arrow { color: var(--blue-text); transition: transform .28s var(--ease); }
+.sample:hover .arrow, .done:hover .arrow { transform: translateX(4px); }
+.connect { display: flex; flex-direction: column; gap: 20px; padding-top: 36px; }
+.connect h2 { display: flex; align-items: center; gap: 14px; }
+.guide { flex: 1 1 340px; min-width: 0; padding: 28px; }
+.guide ol { display: grid; gap: 14px; padding: 16px 0 0 22px; }
+.guide a { color: var(--blue-text); }
+.guide h3 { padding-top: 28px; font-size: 17px; scroll-margin-top: 20px; }
+.guide > .small { padding-top: 6px; font-size: 15px; }
+.policy { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; margin-top: 10px; padding: 10px 16px; border-radius: 14px; background: #fff; text-align: left; transition: background .18s; }
+.policy:hover { background: var(--line); }
+.copy-label { flex: none; font-size: 14px; color: var(--blue-text); }

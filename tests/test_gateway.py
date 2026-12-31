@@ -224,3 +224,22 @@ def test_message_log_is_read_when_the_account_keeps_one(gateway, monkeypatch):
     [transfer] = gateway.transfers().data
     assert (transfer.who, transfer.event, transfer.queue) == ("checkout-api", "SendMessage", "orders")
     assert client.get_paginator.return_value.paginate.call_args.kwargs["logGroupName"] == "trail"
+
+
+@pytest.mark.parametrize(
+    ("code", "words"),
+    [
+        ("InvalidClientTokenId", "doesn't recognise"),
+        ("SignatureDoesNotMatch", "secret access key"),
+        ("ExpiredToken", "expired"),
+        ("AWS.SimpleQueueService.PurgeQueueInProgress", "60 seconds"),
+        ("AccessDenied", "It needs sqs:ListQueues"),
+    ],
+)
+def test_errors_say_what_to_do(code, words):
+    error = ClientError({"Error": {"Code": code, "Message": "raw"}}, "ListQueues")
+    assert words in translate(error, "sqs:ListQueues").message
+
+
+def test_network_errors_are_explained():
+    assert "internet connection" in translate(EndpointConnectionError(endpoint_url="x"), "sqs:ListQueues").message

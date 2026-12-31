@@ -240,3 +240,14 @@ tr:hover .strip .arrow, tr:focus-within .strip .arrow { opacity: 1; transform: n
 .intro { padding: 24px 0 0; color: var(--muted); }
 .code-top { display: flex; justify-content: flex-end; }
 #code pre { padding: 24px; border-radius: 20px; background: var(--panel); line-height: 1.8; overflow-x: auto; }
+
+/* Activity */
+.event { border-top: 1px solid var(--line); }
+.event-row { display: grid; grid-template-columns: 124px 10px minmax(0, 1fr) 150px 14px; align-items: center; gap: 14px; width: 100%; min-height: 72px; padding: 12px 8px; border-radius: 12px; text-align: left; transition: background .18s; }
+.event-row:hover { background: var(--panel); }
+.event-row time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.event-row .dot { width: 10px; height: 10px; }
+.event-what { min-width: 0; overflow-wrap: anywhere; }
+.event-detail { margin-bottom: 14px; padding: 18px 22px; border-radius: 16px; }
+.event-detail p { max-width: 68ch; }
+.event-detail code { display: block; padding-top: 10px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }

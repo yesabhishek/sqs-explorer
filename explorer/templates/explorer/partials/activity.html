@@ -1,0 +1,24 @@
+{% for event in activity.events %}
+<div class="event enter" id="e-{{ event.key }}" data-item data-text="{{ event.queue }}" data-kind="{% if event.problem %}problem{% elif event.is_change %}change{% endif %}">
+<button class="event-row" type="button" aria-expanded="false" aria-controls="x-{{ event.key }}" data-expand>
+<time datetime="{{ event.at.isoformat }}" data-time="clock">{{ event.at|date:"H:i" }}</time>
+<span class="dot {% if event.problem %}orange{% else %}ink{% endif %}" aria-hidden="true"></span>
+<span class="event-what"><span class="strong">{{ event.what }}</span><span class="small">{{ event.more }}</span></span>
+<span class="small source">{{ event.source }}</span>{% include "explorer/icons/down.html" %}</button>
+<div class="reveal" id="x-{{ event.key }}" hidden><div class="panel event-detail"><p>{{ event.detail }}</p><code>{{ event.raw }}</code></div></div>
+</div>
+{% empty %}<p class="nothing">Nothing has happened in the last day.</p>
+{% endfor %}
+<p class="nothing" data-nothing hidden>Nothing matches that. Try a queue name.</p>
+{% include "explorer/partials/gaps.html" with gaps=activity.gaps %}
+{% if not activity.has_message_log %}<section class="callout">
+<h2>Want every single send and receive in this log?</h2>
+<p>AWS doesn’t record those until you ask it to, and it charges for them. We show totals per minute until then.</p>
+<button class="link" type="button" aria-expanded="false" aria-controls="how" data-expand>Show me how</button>
+<div class="reveal" id="how" hidden><ol>
+<li>Open CloudTrail in the AWS console and choose your trail, or create one.</li>
+<li>Under CloudWatch Logs, choose Edit and turn it on.</li>
+<li>Under Data events, choose Edit, then add SQS as the event type.</li>
+<li>Pick the queues you care about and save. New events show up here within about 15 minutes.</li>
+</ol></div>
+</section>{% endif %}

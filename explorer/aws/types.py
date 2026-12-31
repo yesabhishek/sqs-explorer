@@ -45,3 +45,17 @@ class Queue:
     @property
     def dlq_name(self) -> str:
         return self.dlq_arn.rsplit(":", 1)[-1] if self.dlq_arn else ""
+
+
+@dataclass(frozen=True)
+class Party:
+    """Something that sends to a queue or processes what is in it."""
+
+    name: str
+    kind: str
+
+
+@dataclass
+class Links:
+    senders: list[Party] = field(default_factory=list)
+    readers: list[Party] = field(default_factory=list)

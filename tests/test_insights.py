@@ -79,3 +79,21 @@ def test_headline_names_the_problem():
 )
 def test_other_headlines(lanes, title):
     assert insights.headline(lanes)[0] == title
+
+
+def test_explanation_finds_the_change_that_caused_it():
+    readers = Links(readers=[Party("resize-worker", "Lambda function")])
+    row = lane(make_queue("image-resize", 860), slowed_down(), readers)
+    start = NOW - timedelta(minutes=30)
+    cause = Change(start - timedelta(seconds=40), "dana", "UpdateEventSourceMapping", "resize-worker")
+    unrelated = Change(start - timedelta(seconds=10), "sam", "UpdateFunctionCode", "other-worker")
+    too_early = Change(start - timedelta(hours=2), "lee", "UpdateFunctionCode", "resize-worker")
+    why = insights.explain(row, slowed_down(), [unrelated, cause, too_early], NOW)
+    assert why.cause == cause
+    assert "finished 40 a minute until 30 minutes ago" in why.see
+    assert "Ask dana" in why.do
+
+
+def test_explanation_does_not_guess_a_cause():
+    row = lane(make_queue("image-resize", 860), slowed_down())
+    assert insights.explain(row, slowed_down(), [], NOW).cause is None

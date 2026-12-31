@@ -45,9 +45,21 @@ CONFIG = Config(
     retries={"mode": "standard", "max_attempts": 4},
     user_agent_extra="sqs-explorer/2",
 )
+# CloudTrail allows two lookups a second, so let botocore slow itself down.
+PATIENT = CONFIG.merge(Config(retries={"mode": "adaptive", "max_attempts": 8}))
 # Reading the service definitions is the slow part of making a client, so share them.
 LOADER = botocore.loaders.create_loader()
 
+SQS_CHANGES = ["CreateQueue", "DeleteQueue", "SetQueueAttributes", "PurgeQueue", "StartMessageMoveTask"]
+LAMBDA_CHANGES = [
+    "UpdateFunctionCode20150331v2",
+    "UpdateFunctionConfiguration20150331v2",
+    "PutFunctionConcurrency20171031",
+    "DeleteFunctionConcurrency20171031",
+    "CreateEventSourceMapping20150331",
+    "UpdateEventSourceMapping20150331",
+    "DeleteEventSourceMapping20150331",
+]
 SERVICE_NAMES = {"s3": "S3 bucket", "sns": "SNS topic", "events": "EventBridge rule"}
 
 
@@ -231,6 +243,29 @@ class AwsGateway:
                 add(queue.arn, "senders", party)
         return Partial({queue.name: by_arn[queue.arn] for queue in queues}, gaps)
 
+    def changes(self) -> Partial[list[Change]]:
+        """Who changed what in the last day.
+
+        Asked for by event name, because asking for everything from SQS returns every read
+        too, this app's own included.
+        """
+        found: list[Change] = []
+
+        def lookup():
+            client = self._client("cloudtrail", PATIENT)
+            start = datetime.now(UTC) - timedelta(days=1)
+            for name in SQS_CHANGES + LAMBDA_CHANGES:
+                with explained("cloudtrail:LookupEvents"):
+                    page = client.lookup_events(
+                        LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": name}],
+                        StartTime=start,
+                        MaxResults=50,
+                    )
+                found.extend(change for event in page["Events"] if (change := read_change(event)))
+
+        gaps = optional(lookup)
+        return Partial(sorted(found, key=lambda change: change.at, reverse=True), gaps)
+
 
     # Messages --------------------------------------------------------------------------
 
@@ -281,3 +316,72 @@ def senders_in_policy(policy: str) -> list[Party]:
                     if service in SERVICE_NAMES and "*" not in last_part(arn):
                         found.append(Party(last_part(arn), SERVICE_NAMES[service]))
     return found
+
+
+def identity(record: dict) -> str:
+    who = record.get("userIdentity", {})
+    if who.get("type") == "Root":
+        return "the account owner"
+    return who.get("userName") or last_part(who.get("arn", "")) or who.get("invokedBy") or "someone"
+
+
+def when(record: dict) -> datetime:
+    return datetime.fromisoformat(record["eventTime"].replace("Z", "+00:00"))
+
+
+def read_change(event: dict) -> Change | None:
+    """Make sense of one CloudTrail record. None if it failed or names nothing we know."""
+    record = json.loads(event["CloudTrailEvent"])
+    if record.get("errorCode"):
+        return None
+    asked = record.get("requestParameters") or {}
+    answered = record.get("responseElements") or {}
+    name = re.sub(r"20\d{6}(v\d+)?$", "", event["EventName"])
+    queue = asked.get("queueName") or last_part(asked.get("queueUrl") or asked.get("sourceArn") or "")
+    source = asked.get("eventSourceArn") or answered.get("eventSourceArn") or ""
+    if ":sqs:" in source:
+        queue = last_part(source)
+    function = asked.get("functionName") or answered.get("functionArn") or ""
+    function = function.split(":function:")[-1].split(":")[0]
+    target = function or queue
+    if not target:
+        return None
+    return Change(
+        at=when(record),
+        who=identity(record),
+        event=name,
+        target=target,
+        queues=(queue,) if queue else (),
+        detail=change_detail(name, asked),
+    )
+
+
+# What people call the settings, for the ones worth spelling out.
+SETTINGS = {
+    "VisibilityTimeout": "time to finish a message: {} seconds",
+    "MessageRetentionPeriod": "messages kept for: {} seconds",
+    "DelaySeconds": "delay on new messages: {} seconds",
+    "RedrivePolicy": "when messages are set aside",
+    "Policy": "who may use it",
+}
+
+
+def change_detail(event: str, asked: dict) -> str:
+    if event == "SetQueueAttributes":
+        found = [SETTINGS.get(key, key).format(value) for key, value in (asked.get("attributes") or {}).items()]
+        return "; ".join(found)
+    if event == "PutFunctionConcurrency" and "reservedConcurrentExecutions" in asked:
+        return f"copies allowed at once: {asked['reservedConcurrentExecutions']}"
+    if event == "UpdateEventSourceMapping":
+        found = []
+        if "enabled" in asked:
+            found.append("reading from the queue: " + ("on" if asked["enabled"] else "off"))
+        if "batchSize" in asked:
+            found.append(f"messages per run: {asked['batchSize']}")
+        if limit := (asked.get("scalingConfig") or {}).get("maximumConcurrency"):
+            found.append(f"copies allowed at once: {limit}")
+        return "; ".join(found)
+    if event == "UpdateFunctionConfiguration":
+        found = [f"{key}: {asked[key]}" for key in ("timeout", "memorySize") if key in asked]
+        return "; ".join(found)
+    return ""

@@ -79,3 +79,65 @@ function localTimes(root) {
     element.textContent = kind === "ago" ? ago(date) : prefix + (kind === "exact" ? exact : clock).format(date);
   }
 }
+
+// The live part of the page ------------------------------------------------------------
+
+const live = $("[data-live]");
+let updatedAt = Date.now();
+let refreshing = null;
+
+function refresh() {
+  refreshing ??= load().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function load() {
+  let reply;
+  try {
+    reply = await fetch(location.pathname, { headers: { "X-Live": "1" } });
+  } catch {
+    for (const element of $$("[data-updated]")) element.textContent = "Offline. Trying again";
+    return;
+  }
+  if (reply.status === 401) return location.assign("/connect/");
+  if (!reply.ok) return;
+  const first = Boolean($(".skeleton", live));
+  const next = live.cloneNode(false);
+  next.innerHTML = await reply.text();
+  const broken = Boolean($(".block-error", next));
+  // One failed refresh shouldn't wipe out numbers that are still useful.
+  if (broken && !first && !$(".block-error", live)) {
+    say($(".lead", next).textContent);
+    return;
+  }
+  localTimes(next);
+  const before = new Map($$("[data-count]", live).map((el, i) => [i, Number(el.dataset.count)]));
+  Idiomorph.morph(live, next, {
+    morphStyle: "innerHTML",
+    ignoreActiveValue: true,
+    callbacks: { beforeNodeMorphed: keep, beforeAttributeUpdated: (name, node) => name !== "aria-expanded" && !(name === "hidden" && node.matches(".reveal, [data-item], [data-nothing]")) },
+  });
+  if (!first) {
+    $$("[data-count]", live).forEach((el, i) => {
+      if (before.has(i)) motion.count(el, before.get(i), Number(el.dataset.count));
+    });
+  }
+  updatedAt = Date.now();
+  settle(first);
+}
+
+/** Things the visitor opened or typed stay as they are. */
+function keep(node) {
+  return !(node instanceof Element && node.matches("[data-keep], .tools"));
+}
+
+function settle(first) {
+  filter();
+  if (first) {
+    motion.enter($$(".enter:not([hidden])", live));
+    const worst = $("[data-open-first]", live);
+    if (worst) toggleLane(worst);
+  } else {
+    for (const button of $$('[data-lane][aria-expanded="true"]', live)) loadLane(button);
+  }
+}

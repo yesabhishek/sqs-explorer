@@ -1,24 +1,26 @@
-"""
-Explorer URL Configuration
-"""
+from django.urls import path, re_path
 
-from django.urls import path
 from . import views
 
+# SQS queue names, so nothing else can reach a view that takes one.
+QUEUE = r"(?P<name>[\w-]{1,80}(?:\.fifo)?)"
+
 urlpatterns = [
-    path('', views.dashboard, name='dashboard'),
-    path('connections/add/', views.add_connection, name='add_connection'),
-    path('connections/remove/<str:connection_id>/', views.remove_connection, name='remove_connection'),
-    path('connections/test/', views.test_connection, name='test_connection'),
-    path('queues/<str:connection_id>/', views.queue_list, name='queue_list'),
-    path('queues/<str:connection_id>/<path:queue_url_encoded>/', views.queue_details, name='queue_details'),
-    path('queues/<str:connection_id>/<path:queue_url_encoded>/refresh/', views.refresh_queue, name='refresh_queue'),
-    path('api/messages/load-more/<str:connection_id>/', views.load_more_messages, name='load_more_messages'),
-    # Playground routes
-    path('playground/<str:connection_id>/', views.playground, name='playground'),
-    path('api/playground/send/<str:connection_id>/', views.playground_send_message, name='playground_send'),
-    path('api/playground/bulk/<str:connection_id>/', views.playground_bulk_send, name='playground_bulk'),
-    path('api/playground/poll/<str:connection_id>/', views.playground_poll_messages, name='playground_poll'),
-    path('api/queue/create/<str:connection_id>/', views.create_queue_view, name='create_queue'),
-    path('api/queue/delete/<str:connection_id>/', views.delete_queue_view, name='delete_queue'),
+    path("", views.flow, name="flow"),
+    re_path(rf"^flow/{QUEUE}/$", views.lane, name="lane"),
+    path("queues/", views.queues, name="queues"),
+    path("new-queue/", views.new_queue, name="new_queue"),
+    re_path(rf"^queues/{QUEUE}/$", views.queue, name="queue"),
+    re_path(rf"^queues/{QUEUE}/look/$", views.look, name="look"),
+    re_path(rf"^queues/{QUEUE}/send/$", views.send, name="send"),
+    re_path(rf"^queues/{QUEUE}/retry/$", views.retry, name="retry"),
+    re_path(rf"^queues/{QUEUE}/delete-message/$", views.delete_message, name="delete_message"),
+    re_path(rf"^queues/{QUEUE}/empty/$", views.empty_queue, name="empty_queue"),
+    re_path(rf"^queues/{QUEUE}/delete/$", views.delete_queue, name="delete_queue"),
+    path("activity/", views.activity, name="activity"),
+    path("connect/", views.connect, name="connect"),
+    path("connect/sample/", views.connect_sample, name="connect_sample"),
+    path("connect/use/", views.use_connection, name="use_connection"),
+    path("connect/remove/", views.remove_connection, name="remove_connection"),
+    path("healthz/", views.health, name="health"),
 ]

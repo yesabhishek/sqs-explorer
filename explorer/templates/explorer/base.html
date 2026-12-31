@@ -1,0 +1,39 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf_token }}">
+<meta name="color-scheme" content="light">
+<title>{% block title %}SQS Explorer{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="{% static 'explorer/img/icon.svg' %}">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="{% static 'explorer/fonts/geist-latin-wght-normal.woff2' %}">
+<link rel="stylesheet" href="{% static 'explorer/css/app.css' %}">
+<script type="module" src="{% static 'explorer/js/app.js' %}"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="page{% block width %}{% endblock %}">
+<header class="top">
+<a class="brand" href="{% if account %}{% url 'flow' %}{% else %}{% url 'connect' %}{% endif %}">
+<svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><circle cx="5" cy="7" r="4" fill="#15171c"/><circle cx="15" cy="7" r="4" fill="#15171c"/><circle class="nudge" cx="25" cy="7" r="4" fill="#2f5bff"/></svg>
+SQS Explorer</a>
+{% if account %}
+<nav class="nav" aria-label="Main">
+<a class="ghost" href="{% url 'flow' %}"{% if section == "flow" %} aria-current="page"{% endif %}>Flow</a>
+<a class="ghost" href="{% url 'queues' %}"{% if section == "queues" %} aria-current="page"{% endif %}>Queues</a>
+<a class="ghost" href="{% url 'activity' %}"{% if section == "activity" %} aria-current="page"{% endif %}>Activity</a>
+</nav>
+<a class="ghost account" href="{% url 'connect' %}" title="Switch account"><img class="aws" src="{% static 'explorer/img/aws.svg' %}" alt="AWS" width="34" height="24"><span class="strong">{{ account.name }}</span><span class="region">{{ account.region_name }}</span>
+{% include "explorer/icons/down.html" %}</a>
+{% endif %}
+</header>
+<main id="main">
+<noscript><p class="notice">SQS Explorer needs JavaScript to load live numbers. Turn it on and reload.</p></noscript>
+{% block main %}{% endblock %}
+</main>
+</div>
+{% block after %}{% endblock %}
+<div class="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -7,7 +7,7 @@ import pytest
 from django.contrib.staticfiles import finders
 from django.test import Client
 
-from .conftest import KEYS
+from .conftest import KEYS, TEMPORARY_KEY
 
 LIVE = {"X-Live": "1"}
 
@@ -31,7 +31,7 @@ def test_pages_send_newcomers_to_connect(client, path):
         ({"access_key": ""}, "Add your access key ID"),
         ({"access_key": "hello"}, "should start with AKIA or ASIA"),
         ({"secret_key": ""}, "Add your secret access key"),
-        ({"access_key": "ASIAIOSFODNN7EXAMPLE"}, "Add the session token"),
+        ({"access_key": TEMPORARY_KEY}, "Add the session token"),
         ({"region": "mars-1"}, "Pick a region"),
     ],
 )

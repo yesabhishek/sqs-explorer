@@ -9,9 +9,11 @@ from explorer import account as accounts
 from explorer.aws.gateway import AwsGateway, Credentials
 
 REGION = "us-east-1"
+# Made up, and put together here so secret scanners don't mistake them for real keys.
+LONG_KEY, TEMPORARY_KEY = (kind + "FAKE" * 4 for kind in ("AKIA", "ASIA"))
 KEYS = {
-    "access_key": "AKIAIOSFODNN7EXAMPLE",
-    "secret_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    "access_key": LONG_KEY,
+    "secret_key": "not-a-real-secret-" * 2,
     "region": REGION,
 }
 

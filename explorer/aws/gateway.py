@@ -81,6 +81,19 @@ def last_part(arn: str) -> str:
     return re.split(r"[:/]", arn)[-1]
 
 
+def from_millis(value: str | None) -> datetime | None:
+    return datetime.fromtimestamp(int(value) / 1000, UTC) if value else None
+
+
+def readable_sender(sender_id: str) -> str:
+    """'AROAEXAMPLE:checkout-api' is a role session; the part after the colon names it."""
+    if ":" in sender_id:
+        return sender_id.rsplit(":", 1)[-1]
+    if sender_id.isdigit():
+        return "the account owner"
+    return "another AWS account or user" if sender_id else "an unknown sender"
+
+
 class AwsGateway:
     def __init__(self, credentials: Credentials):
         self.credentials = credentials
@@ -301,6 +314,47 @@ class AwsGateway:
 
     # Messages --------------------------------------------------------------------------
 
+    def look(self, queue: Queue, seen: set[str]) -> Look:
+        """Read up to ten messages that aren't in `seen`, then hand them straight back.
+
+        SQS has no way to read without receiving, and each receive counts as a try. So
+        this holds messages only while it reads, and callers run it only when asked.
+        """
+        got: dict[str, Message] = {}
+        try:
+            for _ in range(4):
+                with explained("sqs:ReceiveMessage"):
+                    batch = self.sqs.receive_message(
+                        QueueUrl=queue.url,
+                        MaxNumberOfMessages=10,
+                        VisibilityTimeout=15,
+                        WaitTimeSeconds=1,
+                        MessageSystemAttributeNames=["All"],
+                        MessageAttributeNames=["All"],
+                    ).get("Messages", [])
+                got |= {raw["MessageId"]: read_message(raw) for raw in batch}
+                if not batch or len(got.keys() - seen) >= 10:
+                    break
+        finally:
+            self._release(queue, [message.receipt for message in got.values()])
+        limit = queue.max_receives
+        return Look(
+            new=[message for message in got.values() if message.id not in seen],
+            last_try=sum(1 for message in got.values() if limit and message.tries >= limit),
+        )
+
+    def _release(self, queue: Queue, receipts: list[str]):
+        for group in chunks(receipts, 10):
+            entries = [
+                {"Id": str(i), "ReceiptHandle": receipt, "VisibilityTimeout": 0} for i, receipt in enumerate(group)
+            ]
+            # Without this permission they come back by themselves after 15 seconds.
+            optional(lambda entries=entries: self._change_visibility(queue, entries))
+
+    def _change_visibility(self, queue: Queue, entries: list[dict]):
+        with explained("sqs:ChangeMessageVisibility"):
+            self.sqs.change_message_visibility_batch(QueueUrl=queue.url, Entries=entries)
+
 
     # Queues ----------------------------------------------------------------------------
 
@@ -327,6 +381,24 @@ def metric_query(query_id: str, queue: str, metric: str, seconds: int) -> dict:
     dimensions = [{"Name": "QueueName", "Value": queue}]
     source = {"Namespace": "AWS/SQS", "MetricName": name, "Dimensions": dimensions}
     return {"Id": query_id, "MetricStat": {"Metric": source, "Period": seconds, "Stat": stat}, "ReturnData": True}
+
+
+def read_message(raw: dict) -> Message:
+    system = raw.get("Attributes", {})
+    return Message(
+        id=raw["MessageId"],
+        body=raw.get("Body", ""),
+        receipt=raw["ReceiptHandle"],
+        sent_at=from_millis(system.get("SentTimestamp")),
+        first_received_at=from_millis(system.get("ApproximateFirstReceiveTimestamp")),
+        tries=int(system.get("ApproximateReceiveCount", 1)),
+        sender=readable_sender(system.get("SenderId", "")),
+        group=system.get("MessageGroupId", ""),
+        attributes=tuple(
+            (name, value.get("StringValue") or "Binary data")
+            for name, value in sorted(raw.get("MessageAttributes", {}).items())
+        ),
+    )
 
 
 def senders_in_policy(policy: str) -> list[Party]:

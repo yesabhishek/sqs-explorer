@@ -1,0 +1,6 @@
+{% extends "explorer/base.html" %}
+{% block title %}Flow · SQS Explorer{% endblock %}
+{% block width %} wide{% endblock %}
+{% block main %}
+<div data-live data-every="15">{% if live %}{% include live %}{% else %}{% include "explorer/partials/skeleton.html" with says="Reading your queues" more="The first look takes a few seconds. After that it keeps itself up to date." %}{% endif %}</div>
+{% endblock %}

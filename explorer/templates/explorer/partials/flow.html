@@ -1,0 +1,26 @@
+{% load words %}
+<div class="heading">
+<div><h1>{{ flow.title }}</h1><p class="lead">{{ flow.summary }}</p></div>
+{% include "explorer/partials/updated.html" %}
+</div>
+{% if flow.lanes %}
+<div class="lane-row lane-head" aria-hidden="true"><span>Who sends</span><span>Arriving</span><span>Queue</span><span>Finished</span><span>Who processes</span><span class="right">Failed</span></div>
+{% for lane in flow.lanes %}
+<section class="lane enter {{ lane.status }}" id="lane-{{ lane.name }}" aria-label="{{ lane.name }}">
+<div class="lane-row">
+<div class="party"><div class="strong">{{ lane.sender.name }}{% if lane.more_senders %} <span class="more">and {{ lane.more_senders }} more</span>{% endif %}</div><div class="small">{{ lane.sender.kind }}</div><div class="phone-rate">{{ lane.arriving_text }}{% if lane.arriving is not None %} arriving{% endif %}</div></div>
+<div class="line"><span class="rate">{{ lane.arriving_text }}</span>{% include "explorer/partials/pipe.html" with dots=lane.arriving_dots colour="ink" %}</div>
+<button class="lane-queue" type="button" aria-expanded="false" aria-controls="detail-{{ lane.name }}" data-lane="{% url 'lane' lane.name %}"{% if forloop.first and lane.problem %} data-open-first{% endif %}>
+<span><span class="strong">{{ lane.name }}</span><span class="small note">{{ lane.note }}</span></span>{% include "explorer/icons/down.html" %}</button>
+<div class="line out"><span class="rate">{{ lane.finished_text }}</span>{% include "explorer/partials/pipe.html" with dots=lane.finished_dots colour="blue" %}</div>
+<div class="party"><div class="strong">{{ lane.reader.name }}{% if lane.more_readers %} <span class="more">and {{ lane.more_readers }} more</span>{% endif %}</div><div class="small">{{ lane.reader.kind }}</div><div class="phone-rate out">{{ lane.finished_text }}{% if lane.finished is not None %} finished{% endif %}</div></div>
+<div class="failed{% if not lane.failed %} none{% endif %}">{% if lane.failed %}{{ lane.failed|comma }} failed{% else %}None{% endif %}</div>
+</div>
+<div class="reveal" id="detail-{{ lane.name }}" data-keep hidden></div>
+</section>
+{% endfor %}
+{% if flow.shown < flow.total %}<p class="foot">Showing {{ flow.shown|comma }} of {{ flow.total|comma }} queues. Raise <code>MAX_QUEUES</code> to load more.</p>{% endif %}
+{% else %}
+<div class="empty-state"><a class="primary" href="{% url 'queues' %}?new">Create a queue</a><a class="soft" href="{% url 'connect' %}">Switch region</a></div>
+{% endif %}
+{% include "explorer/partials/gaps.html" with gaps=flow.gaps %}

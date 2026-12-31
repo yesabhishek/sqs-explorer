@@ -34,6 +34,7 @@ PACE = {
     "invoices.fifo": (6, 120),
     "payments.fifo": (9, 0),
 }
+PEOPLE = ["Maya R.", "Theo K.", "Ines P.", "Sam O.", "Lena W.", "Arun D."]
 
 
 def make_queue(name: str, waiting: int = 0, busy: int = 0, dlq: str = "", **settings) -> Queue:
@@ -179,5 +180,52 @@ class DemoGateway:
 
     # Messages --------------------------------------------------------------------------
 
+    def look(self, queue: Queue, seen: set[str]) -> Look:
+        sent = self.state.sent.get(queue.name, [])
+        room = queue.waiting - len(sent)
+        samples = (sample(queue, i) for i in range(max(0, room)))
+        found = []
+        for message in [*reversed(sent), *samples]:
+            if message.id not in seen and message.id not in self.state.gone:
+                found.append(message)
+            if len(found) == 10:
+                break
+        limit = queue.max_receives
+        return Look(found, sum(1 for message in found if limit and message.tries >= limit))
+
 
     # Queues ----------------------------------------------------------------------------
+
+
+def sample(queue: Queue, index: int) -> Message:
+    """The same message every time for the same queue and index."""
+    number = 1048 - index
+    age = timedelta(seconds=12 + index * 28)
+    source = queue.name.removesuffix("-failed")
+    if source == "image-resize":
+        body = {"bucket": "photo-uploads", "photo": f"IMG_{number}.jpg", "width": 1600, "bytes": 184320 + number * 97}
+    elif source == "emails":
+        body = {"template": "order-receipt", "to": f"customer{number}@example.com", "orderId": number}
+    elif source == "invoices.fifo":
+        body = {"invoiceId": f"INV-{number}", "amount": 20 + number % 90, "currency": "USD"}
+    else:
+        status = "refunded" if index % 4 == 2 else "paid"
+        person = PEOPLE[index % len(PEOPLE)]
+        total = round(20 + number * 7.31 % 120, 2)
+        body = {"orderId": number, "status": status, "total": total, "customer": person, "items": 1 + index % 5}
+    failed = queue.name.endswith("-failed")
+    now = datetime.now(UTC)
+    if failed:
+        age += timedelta(minutes=4) if source == "image-resize" else timedelta(hours=3)
+    identity = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{queue.name}/{index}"))
+    senders = LINKS[source].senders if source in LINKS else []
+    return Message(
+        id=identity,
+        body=json.dumps(body),
+        receipt=identity,
+        sent_at=now - age,
+        first_received_at=now - age + timedelta(seconds=11),
+        tries=4 if failed else 1 + (index % 4 > 1),
+        sender=senders[0].name if senders else "an unknown sender",
+        group=f"customer-{index % 3 + 1}" if queue.fifo else "",
+    )

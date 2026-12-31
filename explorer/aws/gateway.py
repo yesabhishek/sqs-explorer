@@ -96,6 +96,52 @@ class AwsGateway:
         with explained("sts:GetCallerIdentity"):
             return self._client("sts").get_caller_identity()["Account"]
 
+    def queues(self) -> tuple[list[Queue], int]:
+        """Every queue, up to the MAX_QUEUES setting, and how many there are in all."""
+        with explained("sqs:ListQueues"):
+            # Without MaxResults, SQS stops at 1,000 and never says there are more.
+            pages = self.sqs.get_paginator("list_queues").paginate(PaginationConfig={"PageSize": 1000})
+            urls = [url for page in pages for url in page.get("QueueUrls", [])]
+        with ThreadPoolExecutor(WORKERS) as pool:
+            found = list(pool.map(self._describe_if_exists, urls[: settings.MAX_QUEUES]))
+        return [queue for queue in found if queue], len(urls)
+
+    def _describe_if_exists(self, url: str) -> Queue | None:
+        """A queue can be listed for a minute after it is deleted."""
+        try:
+            return self._describe(url)
+        except AwsError as error:
+            if error.code in {"QueueDoesNotExist", "NonExistentQueue"}:
+                return None
+            raise
+
+    def _describe(self, url: str) -> Queue:
+        with explained("sqs:GetQueueAttributes"):
+            got = self.sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["All"]).get("Attributes", {})
+        redrive = json.loads(got.get("RedrivePolicy") or "{}")
+        number = lambda key, default=0: int(got.get(key, default))  # noqa: E731
+        return Queue(
+            name=url.rsplit("/", 1)[-1],
+            url=url,
+            arn=got.get("QueueArn", ""),
+            waiting=number("ApproximateNumberOfMessages"),
+            busy=number("ApproximateNumberOfMessagesNotVisible"),
+            delayed=number("ApproximateNumberOfMessagesDelayed"),
+            visibility=number("VisibilityTimeout", 30),
+            retention=number("MessageRetentionPeriod", 345600),
+            delay=number("DelaySeconds"),
+            wait_time=number("ReceiveMessageWaitTimeSeconds"),
+            max_size=number("MaximumMessageSize", 262144),
+            max_receives=int(redrive["maxReceiveCount"]) if redrive.get("maxReceiveCount") else None,
+            dlq_arn=redrive.get("deadLetterTargetArn", ""),
+            policy=got.get("Policy", ""),
+        )
+
+    def queue(self, name: str) -> Queue:
+        with explained("sqs:GetQueueUrl"):
+            url = self.sqs.get_queue_url(QueueName=name)["QueueUrl"]
+        return self._describe(url)
+
 
     # Messages --------------------------------------------------------------------------
 

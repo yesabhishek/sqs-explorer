@@ -37,6 +37,7 @@ from .types import (
 )
 
 TRANSFER_WINDOW = timedelta(minutes=15)
+MAX_BATCH_BYTES = 1024 * 1024
 MAX_PAGES = 30
 WORKERS = 10
 CONFIG = Config(
@@ -92,6 +93,27 @@ def readable_sender(sender_id: str) -> str:
     if sender_id.isdigit():
         return "the account owner"
     return "another AWS account or user" if sender_id else "an unknown sender"
+
+
+def fill(template: str, index: int) -> str:
+    """Fill the placeholders that make bulk copies differ. Not str.format: bodies are full of braces."""
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return template.replace("{index}", str(index)).replace("{uuid}", str(uuid.uuid4())).replace("{timestamp}", now)
+
+
+def batches(bodies: Iterable[str]) -> Iterator[list[str]]:
+    """Group bodies the way SQS wants them: ten at most, one megabyte at most."""
+    batch: list[str] = []
+    size = 0
+    for body in bodies:
+        weight = len(body.encode())
+        if batch and (len(batch) == 10 or size + weight > MAX_BATCH_BYTES):
+            yield batch
+            batch, size = [], 0
+        batch.append(body)
+        size += weight
+    if batch:
+        yield batch
 
 
 class AwsGateway:
@@ -354,6 +376,33 @@ class AwsGateway:
     def _change_visibility(self, queue: Queue, entries: list[dict]):
         with explained("sqs:ChangeMessageVisibility"):
             self.sqs.change_message_visibility_batch(QueueUrl=queue.url, Entries=entries)
+
+    def send(self, queue: Queue, body: str, *, copies: int, delay: int, group: str) -> int:
+        """Send `copies` of `body`. Returns how many SQS accepted."""
+        bodies = (fill(body, i + 1) if copies > 1 else body for i in range(copies))
+
+        def one(batch: list[str]) -> int:
+            entries = []
+            for i, text in enumerate(batch):
+                entry = {"Id": str(i), "MessageBody": text}
+                if queue.fifo:
+                    # A FIFO queue drops repeats and takes no delay per message.
+                    entry |= {
+                        "MessageGroupId": group or "default",
+                        "MessageDeduplicationId": str(uuid.uuid4()),
+                    }
+                elif delay:
+                    entry["DelaySeconds"] = delay
+                entries.append(entry)
+            with explained("sqs:SendMessage"):
+                reply = self.sqs.send_message_batch(QueueUrl=queue.url, Entries=entries)
+            if (failed := reply.get("Failed")) and not reply.get("Successful"):
+                raise AwsError(failed[0].get("Message") or "SQS refused the message.")
+            return len(reply.get("Successful", []))
+
+        # Parallel sends would scramble the order of a FIFO queue.
+        with ThreadPoolExecutor(1 if queue.fifo else WORKERS) as pool:
+            return sum(pool.map(one, batches(bodies)))
 
 
     # Queues ----------------------------------------------------------------------------

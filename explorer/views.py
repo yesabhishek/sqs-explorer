@@ -113,6 +113,75 @@ def lane(request, name):
 # Queues --------------------------------------------------------------------------------
 
 
+@require_GET
+@vary_on_headers("X-Live")
+@needs_account
+def queues(request):
+    account = request.account
+
+    def build():
+        found = account.queues()
+        failed, aside = insights.failed_counts(found), insights.dead_letter_names(found)
+        sources: dict[str, list[str]] = {}
+        for queue in found:
+            if queue.dlq_name:
+                sources.setdefault(queue.dlq_name, []).append(queue.name)
+        rows = [
+            {
+                "queue": queue,
+                "failed": failed.get(queue.name, 0),
+                "holds_for": insights.join(sources[queue.name]) if queue.name in aside else "",
+            }
+            for queue in sorted(found, key=lambda queue: (queue.name in aside, -queue.waiting, queue.name))
+        ]
+        return {
+            "rows": rows,
+            "waiting": sum(row["queue"].waiting for row in rows if not row["holds_for"]),
+            "with_failures": sum(1 for row in rows if row["failed"]),
+            "total": account.total(),
+        }
+
+    return live_page(
+        request,
+        "explorer/queues.html",
+        "explorer/partials/queues.html",
+        account.ready("queues"),
+        build,
+        {"form": NewQueueForm(), "section": "queues"},
+    )
+
+
+@action
+def new_queue(request):
+    form = NewQueueForm(request.POST)
+    if not form.is_valid():
+        return refuse(first_error(form))
+    return JsonResponse({"name": request.account.create(form.new_queue())})
+
+
+@require_GET
+@vary_on_headers("X-Live")
+@needs_account
+def queue(request, name):
+    account = request.account
+    try:
+        found = account.queue(name)
+        dlq = account.queue(found.dlq_name) if found.dlq_name else None
+        sources = [other.name for other in account.sources(found)]
+    except AwsError as error:
+        part = "explorer/partials/error.html" if is_live(request) else "explorer/missing.html"
+        return render(request, part, {"error": error, "name": name}, status=200 if is_live(request) else 404)
+    context = {
+        "queue": found,
+        "dlq": dlq,
+        "sources": sources,
+        "holds_for": insights.join(sources) if sources else "",
+        "delays": DELAYS,
+        "section": "queues",
+    }
+    return render(request, "explorer/partials/queue.html" if is_live(request) else "explorer/queue.html", context)
+
+
 # Activity ------------------------------------------------------------------------------
 
 

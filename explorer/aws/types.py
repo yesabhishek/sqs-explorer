@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
+# Which measurements to ask for: any of the list fields of Series.
+Metrics = tuple[str, ...]
+
 
 class AwsError(Exception):
     """An AWS call failed. The message is written for the person using the app."""
@@ -59,3 +62,37 @@ class Party:
 class Links:
     senders: list[Party] = field(default_factory=list)
     readers: list[Party] = field(default_factory=list)
+
+
+@dataclass
+class Series:
+    """What CloudWatch recorded for one queue. All lists line up with `times`, oldest first."""
+
+    times: list[datetime]
+    minutes: int  # how long each point covers
+    sent: list[float]
+    deleted: list[float]
+    waiting: list[float | None]
+    oldest: list[float | None]  # age of the oldest message, in seconds
+
+    @classmethod
+    def blank(cls, times: list[datetime], minutes: int) -> Series:
+        size = len(times)
+        return cls(times, minutes, [0.0] * size, [0.0] * size, [None] * size, [None] * size)
+
+
+@dataclass(frozen=True)
+class Gap:
+    """Something AWS would not tell us, and why."""
+
+    action: str
+    message: str
+    denied: bool = False
+
+
+@dataclass
+class Partial[T]:
+    """A result that may be missing pieces."""
+
+    data: T
+    gaps: list[Gap] = field(default_factory=list)

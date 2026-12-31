@@ -97,3 +97,41 @@ def test_explanation_finds_the_change_that_caused_it():
 def test_explanation_does_not_guess_a_cause():
     row = lane(make_queue("image-resize", 860), slowed_down())
     assert insights.explain(row, slowed_down(), [], NOW).cause is None
+
+
+def test_a_day_of_measurements_becomes_events():
+    queue = make_queue("jobs", dlq="jobs-failed")
+    pace = series([200.0] * 40, [200.0] * 20 + [50.0] * 10 + [200.0] * 10, minutes=5)
+    failed = series([0.0] * 40, [0.0] * 40, [0.0] * 20 + [2.0] * 5 + [5.0] * 15, minutes=5)
+    events = insights.metric_events([queue, make_queue("jobs-failed", 5)], {"jobs": pace, "jobs-failed": failed})
+    assert [event.what for event in events] == [
+        "jobs started falling behind",
+        "jobs caught up",
+        "5 messages failed in jobs",
+    ]
+    assert [event.problem for event in events] == [True, False, True]
+
+
+def test_one_odd_measurement_is_not_an_event():
+    pace = series([200.0] * 40, [200.0] * 20 + [50.0] + [200.0] * 19, minutes=5)
+    assert insights.metric_events([make_queue("jobs")], {"jobs": pace}) == []
+
+
+def test_changes_to_unrelated_functions_are_left_out():
+    changes = [Change(NOW, "dana", "UpdateFunctionCode", name) for name in ("worker", "website")]
+    events = insights.change_events(changes, {"worker": ["jobs"]})
+    assert [event.what for event in events] == ["dana deployed new code to worker"]
+    assert events[0].more == "Affects jobs"
+
+
+@pytest.mark.parametrize(
+    ("seconds", "words"),
+    [(0, "0 seconds"), (1, "1 second"), (60, "1 minute"), (90, "1.5 minutes"), (120, "2 minutes"), (345600, "4 days")],
+)
+def test_duration(seconds, words):
+    assert insights.duration(seconds) == words
+
+
+def test_chart_shades_the_gap_only_when_late():
+    assert insights.draw(slowed_down(), late=True).gap
+    assert insights.draw(slowed_down(), late=False).gap == ""

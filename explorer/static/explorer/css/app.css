@@ -37,3 +37,37 @@ i { font-style: normal; }
 .skip:focus { top: 12px; }
 .page { max-width: 1120px; margin: 0 auto; padding: 0 20px 56px; }
 .page.wide { max-width: 1200px; }
+
+/* Buttons */
+.primary, .soft, .ghost { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 500; text-decoration: none; transition: background .18s, transform .18s var(--ease), opacity .18s; }
+.primary { min-height: 46px; padding: 0 20px; background: var(--ink); color: #fff; }
+.primary:hover { background: #33373f; }
+.primary:active, .soft:active { transform: scale(.97); }
+.primary:disabled { opacity: .4; }
+.primary.big { width: 100%; min-height: 50px; border-radius: 14px; }
+.primary.done, .primary.good { background: var(--blue-text); opacity: 1; }
+.danger-button { background: var(--orange-text); }
+.danger-button:hover { background: #8f3205; }
+.soft { background: var(--soft); }
+.soft:hover { background: var(--line); }
+.soft.white { background: #fff; }
+.ghost { font-weight: 400; }
+.ghost:hover { background: var(--hover); }
+.soft.bad, .ghost.bad { color: var(--orange-text); }
+.square { width: 44px; padding: 0; }
+.link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; color: var(--blue-text); font-weight: 500; text-decoration: none; }
+.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Header */
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 18px 0; }
+.brand { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; text-decoration: none; }
+.brand svg { overflow: visible; }
+.nav { display: flex; margin-left: -4px; }
+.nav a { padding: 0 14px; border-radius: 10px; color: var(--muted); }
+.nav a[aria-current] { color: var(--ink); font-weight: 500; }
+.account { margin-left: auto; min-width: 0; padding: 0 14px; }
+.account .strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.account .region, .account .down { color: var(--muted); }
+.aws { flex: none; width: 34px; height: 24px; object-fit: cover; }
+.aws.large { width: 46px; height: 32px; }

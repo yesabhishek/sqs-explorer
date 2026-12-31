@@ -137,4 +137,71 @@ def test_message_bodies_cannot_run_scripts(connected, aws):
     assert "script-src 'self'" in reply.headers["Content-Security-Policy"]
 
 
+def test_send_then_look_then_delete(connected):
+    reply = connected.post("/queues/orders/send/", {"body": '{"a": 1}\r\n', "copies": 1})
+    assert reply.json() == {"sent": 1, "waiting": 1, "delayed": False}
+    page = connected.post("/queues/orders/look/").content.decode()
+    receipt = re.search(r'data-receipt="([^"]+)"', page)[1]
+    assert connected.post("/queues/orders/delete-message/", {"receipt": receipt, "id": "1"}).json() == {"ok": True}
+    assert "data-message" not in connected.post("/queues/orders/look/").content.decode()
+
+
+@pytest.mark.parametrize(
+    ("data", "words"),
+    [
+        ({"body": "  ", "copies": 1}, "Type something"),
+        ({"body": "a", "copies": 0}, "1 to 10,000"),
+        ({"body": "a", "copies": 10001}, "1 to 10,000"),
+        ({"body": "a\x01", "copies": 1}, "hidden character"),
+        ({"body": "a" * (1024 * 1024 + 1), "copies": 1}, "over 1 MB"),
+    ],
+)
+def test_send_explains_mistakes(demo, data, words):
+    reply = demo.post("/queues/orders/send/", data)
+    assert reply.status_code == 400
+    assert words in reply.json()["error"]
+
+
+def test_risky_actions_need_the_name_typed(connected):
+    for path in ("empty", "delete"):
+        assert connected.post(f"/queues/orders/{path}/", {"confirm": "order"}).status_code == 400
+        assert connected.post(f"/queues/orders/{path}/", {"confirm": "orders"}).json() == {"ok": True}
+    assert connected.get("/queues/orders/").status_code == 404
+
+
+@pytest.mark.parametrize("name", ["", "has space", "x" * 69, "héllo", "a/b"])
+def test_bad_queue_names_are_refused(demo, name):
+    data = {"name": name, "order": "standard", "visibility": 30, "retention": 86400}
+    assert demo.post("/new-queue/", data).status_code == 400
+
+
+def test_missing_permissions_show_as_a_note(connected, monkeypatch):
+    from explorer.aws.gateway import AwsGateway
+    from explorer.aws.types import Gap, Partial
+
+    gap = Gap("cloudwatch:GetMetricData", "no", denied=True)
+    monkeypatch.setattr(AwsGateway, "series", lambda *_, **__: Partial({}, [gap]))
+    page = text(connected.get("/", headers=LIVE))
+    assert "Some of the picture is missing" in page
+    assert "cloudwatch:GetMetricData" in page
+
+
 # Plumbing ------------------------------------------------------------------------------
+
+
+def test_static_files_are_served_without_debug(client, settings):
+    assert not settings.DEBUG
+    for name in ("css/app.css", "js/app.js", "js/motion.js", "vendor/motion.js", "img/aws.svg"):
+        assert finders.find(f"explorer/{name}")
+        assert client.get(f"/static/explorer/{name}").status_code == 200
+
+
+def test_templates_have_no_inline_code(demo):
+    """The content security policy would silently block it."""
+    for path in ("/", "/queues/", "/queues/orders/", "/activity/", "/connect/", "/flow/orders/"):
+        page = demo.get(path).content.decode()
+        assert not re.search(r"\s(style|on[a-z]+)=", page), path
+
+
+def test_health(client):
+    assert client.get("/healthz/").content == b"ok"

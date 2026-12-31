@@ -251,3 +251,30 @@ tr:hover .strip .arrow, tr:focus-within .strip .arrow { opacity: 1; transform: n
 .event-detail { margin-bottom: 14px; padding: 18px 22px; border-radius: 16px; }
 .event-detail p { max-width: 68ch; }
 .event-detail code { display: block; padding-top: 10px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Forms */
+form { min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-weight: 500; }
+.field input, .field select, .field textarea { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: #fff; font-weight: 400; transition: border-color .18s; }
+.field input:hover, .field select:hover, .field textarea:hover { border-color: #a9aba8; }
+.field textarea { padding: 14px 16px; border-radius: 14px; font: 400 15px/1.7 var(--mono); resize: vertical; }
+.help { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.help.warn, .form-error { color: var(--orange-text); }
+.pair { display: flex; flex-wrap: wrap; gap: 16px; } .pair > * { flex: 1 1 170px; }
+legend { padding: 0 0 8px; font-weight: 500; }
+fieldset { display: grid; gap: 8px; }
+.choice { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; transition: border-color .18s, background .18s; }
+.choice:has(:checked) { border-color: var(--blue); background: var(--blue-tint); }
+.choice input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--blue); }
+
+/* Dialogs */
+dialog { border: 0; padding: 0; color: inherit; }
+dialog::backdrop { background: rgba(21, 23, 28, .32); }
+dialog form { display: flex; flex-direction: column; gap: 20px; padding: 28px; }
+dialog h2 { font-size: 24px; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.modal { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border-radius: 20px; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.sheet { width: min(480px, 100vw); height: 100dvh; max-height: none; margin: 0 0 0 auto; overflow-x: hidden; }
+.sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toasts { position: fixed; left: 0; right: 0; bottom: 24px; z-index: 5; display: grid; justify-items: center; gap: 8px; padding: 0 20px; pointer-events: none; }
+.toast { max-width: 520px; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: #fff; }

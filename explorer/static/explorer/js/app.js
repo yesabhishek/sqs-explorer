@@ -141,3 +141,51 @@ function settle(first) {
     for (const button of $$('[data-lane][aria-expanded="true"]', live)) loadLane(button);
   }
 }
+
+// Flow lanes ---------------------------------------------------------------------------
+
+const detailOf = (button) => document.getElementById(button.getAttribute("aria-controls"));
+
+async function loadLane(button) {
+  const detail = detailOf(button);
+  try {
+    const reply = await fetch(button.dataset.lane);
+    if (!reply.ok) return;
+    const next = document.createElement("div");
+    next.innerHTML = await reply.text();
+    localTimes(next);
+    Idiomorph.morph(detail, next, { morphStyle: "innerHTML", callbacks: { beforeNodeMorphed: (node) => !(node instanceof Element && node.matches(".cross, .tip")) } });
+  } catch {
+    if (!detail.childElementCount) say(OFFLINE);
+  }
+}
+
+async function toggleLane(button) {
+  const open = button.getAttribute("aria-expanded") !== "true";
+  button.setAttribute("aria-expanded", open);
+  if (open) await loadLane(button);
+  if (button.getAttribute("aria-expanded") === String(open)) motion.reveal(detailOf(button), open);
+}
+
+function hoverChart(chart, event) {
+  const points = chart.dataset.points.split(";").filter(Boolean).map((point) => point.split(","));
+  const box = chart.getBoundingClientRect();
+  const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+  const index = Math.round(share * (points.length - 1));
+  const [time, arriving, finished] = points[index];
+  const at = (index / (points.length - 1)) * box.width;
+  const [cross, tip] = [$(".cross", chart), $(".tip", chart)];
+  cross.hidden = tip.hidden = false;
+  cross.style.left = `${at}px`;
+  tip.style.left = `${at > box.width / 2 ? at - 168 : at + 10}px`;
+  tip.textContent = `${clock.format(new Date(time))}\n${arriving} arriving\n${finished} finished`;
+}
+
+document.addEventListener("pointermove", (event) => {
+  const chart = event.target.closest?.(".chart");
+  if (chart) hoverChart(chart, event);
+});
+document.addEventListener("pointerout", (event) => {
+  const chart = event.target.closest?.(".chart");
+  if (chart && !chart.contains(event.relatedTarget)) for (const el of $$(".cross, .tip", chart)) el.hidden = true;
+});

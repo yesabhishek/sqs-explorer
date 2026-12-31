@@ -182,6 +182,20 @@ def queue(request, name):
     return render(request, "explorer/partials/queue.html" if is_live(request) else "explorer/queue.html", context)
 
 
+@action
+def look(request, name):
+    account = request.account
+    found = account.queue(name)
+    seen = set(request.POST.getlist("seen"))
+    result = account.look(found, seen)
+    context = {
+        "messages": [describe(message, found) for message in result.new],
+        "queue": found,
+        "last_try": result.last_try,
+    }
+    return render(request, "explorer/partials/messages.html", context)
+
+
 # Activity ------------------------------------------------------------------------------
 
 

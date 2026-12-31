@@ -189,3 +189,31 @@ document.addEventListener("pointerout", (event) => {
   const chart = event.target.closest?.(".chart");
   if (chart && !chart.contains(event.relatedTarget)) for (const el of $$(".cross, .tip", chart)) el.hidden = true;
 });
+
+// Search and filter --------------------------------------------------------------------
+
+let kind = "";
+
+function filter() {
+  const input = $("[data-search]");
+  if (!input) return;
+  const query = input.value.trim().toLowerCase();
+  let shown = 0;
+  const items = $$("[data-item]");
+  for (const item of items) {
+    const text = `${item.dataset.text} ${item.textContent}`.toLowerCase();
+    item.hidden = !(text.includes(query) && (!kind || item.dataset.kind === kind));
+    if (!item.hidden) shown += 1;
+  }
+  const nothing = $("[data-nothing]");
+  if (nothing) nothing.hidden = shown > 0 || !items.length;
+}
+
+function pickFilter(button) {
+  const group = button.parentElement;
+  const buttons = $$("button", group);
+  kind = button.dataset.filter;
+  for (const other of buttons) other.setAttribute("aria-pressed", other === button);
+  $(".thumb", group).className = `thumb at-${buttons.indexOf(button)}`;
+  filter();
+}

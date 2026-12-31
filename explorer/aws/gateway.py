@@ -427,6 +427,13 @@ class AwsGateway:
         return new.name
 
 
+    def retry(self, queue: Queue, dlq: Queue) -> None:
+        with explained("sqs:StartMessageMoveTask"):
+            # No destination: each message returns to the queue it came from, which matters
+            # when several queues share one failed queue.
+            self.sqs.start_message_move_task(SourceArn=dlq.arn)
+
+
 def optional(call: Callable[[], None]) -> list[Gap]:
     """Run something the app can live without, and note what went wrong if it fails."""
     try:

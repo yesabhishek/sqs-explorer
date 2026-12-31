@@ -193,8 +193,65 @@ class DemoGateway:
         limit = queue.max_receives
         return Look(found, sum(1 for message in found if limit and message.tries >= limit))
 
+    def send(self, queue: Queue, body: str, *, copies: int, delay: int, group: str) -> int:
+        from .gateway import fill
+
+        now = datetime.now(UTC)
+        identities = [str(uuid.uuid4()) for _ in range(min(copies, 50))]
+        new = [
+            Message(
+                id=identity,
+                body=fill(body, i + 1) if copies > 1 else body,
+                receipt=identity,
+                sent_at=now,
+                first_received_at=now,
+                sender="you",
+                group=group if queue.fifo else "",
+            )
+            for i, identity in enumerate(identities)
+        ]
+        self.state.sent.setdefault(queue.name, []).extend(new)
+        self._add(queue.name, copies)
+        return copies
+
+    def _add(self, name: str, count: int):
+        stored = self.state.queues[name]
+        self.state.queues[name] = replace(stored, waiting=max(0, stored.waiting + count))
+        self._save()
+
+    def delete_message(self, queue: Queue, receipt: str) -> None:
+        self.state.gone.add(receipt)
+        self._add(queue.name, -1)
 
     # Queues ----------------------------------------------------------------------------
+
+    def create(self, new: NewQueue) -> str:
+        from .gateway import failed_name
+
+        if new.name in self.state.queues:
+            raise AwsError("A queue with that name already exists.", code="QueueNameExists")
+        dlq = failed_name(new.name) if new.max_receives else ""
+        if dlq:
+            self.state.queues[dlq] = make_queue(dlq, retention=1209600)
+        queue = make_queue(new.name, dlq=dlq, visibility=new.visibility, retention=new.retention, delay=new.delay)
+        self.state.queues[new.name] = replace(queue, max_receives=new.max_receives or None)
+        self._save()
+        return new.name
+
+    def delete(self, queue: Queue) -> None:
+        self.state.queues.pop(queue.name, None)
+        self._save()
+
+    def empty(self, queue: Queue) -> None:
+        self.state.queues[queue.name] = replace(self.state.queues[queue.name], waiting=0)
+        self.state.emptied[queue.name] = datetime.now(UTC)
+        self.state.sent.pop(queue.name, None)
+        self._save()
+
+    def retry(self, queue: Queue, dlq: Queue) -> None:
+        moved = self.state.queues[dlq.name].waiting
+        self._add(dlq.name, -moved)
+        self._add(queue.name, moved)
 
 
 def sample(queue: Queue, index: int) -> Message:

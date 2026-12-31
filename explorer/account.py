@@ -102,6 +102,18 @@ class Account:
     def _changed(self):
         cache.delete(f"{self.key}:queues")
 
+    def _log(self, what: str, more: str, call: str, queue: str):
+        event = insights.Event(
+            at=datetime.now(UTC),
+            what=f"You {what}",
+            more=more,
+            source=insights.YOU,
+            detail="Done from SQS Explorer. This app remembers what you did until it restarts.",
+            raw=call,
+            queue=queue,
+        )
+        key = f"{self.key}:log"
+        cache.set(key, [event, *(cache.get(key) or [])][:200], LOG_FOR)
 
     # Reading ---------------------------------------------------------------------------
 
@@ -183,8 +195,72 @@ class Account:
         """The queues that set their failures aside in this one."""
         return [other for other in self.queues() if other.dlq_arn == queue.arn]
 
+    def look(self, queue: Queue, seen: set[str]) -> Look:
+        found = self.gateway.look(queue, seen)
+        self._changed()
+        if found.new:
+            self._log(
+                f"looked at {insights.plural(len(found.new), 'message')} in {queue.name}",
+                "Each look counts as one try",
+                "sqs:ReceiveMessage",
+                queue.name,
+            )
+        return found
 
     # Changing --------------------------------------------------------------------------
+
+    def send(self, queue: Queue, body: str, *, copies: int, delay: int, group: str) -> int:
+        sent = self.gateway.send(queue, body, copies=copies, delay=delay, group=group)
+        self._changed()
+        self._log(
+            f"sent {insights.plural(sent, 'message')} to {queue.name}", "From this app", "sqs:SendMessage", queue.name
+        )
+        return sent
+
+    def retry(self, queue: Queue) -> int:
+        """Put a queue's failed messages back. Returns about how many."""
+        dlq = self.queue(queue.dlq_name)
+        self.gateway.retry(queue, dlq)
+        self._changed()
+        self._log(
+            f"retried {insights.plural(dlq.waiting, 'failed message')} in {queue.name}",
+            f"Moved out of {dlq.name}",
+            "sqs:StartMessageMoveTask",
+            f"{queue.name} {dlq.name}",
+        )
+        return dlq.waiting
+
+    def delete_message(self, queue: Queue, receipt: str, message_id: str):
+        self.gateway.delete_message(queue, receipt)
+        self._changed()
+        self._log(f"deleted a message from {queue.name}", f"Message {message_id}", "sqs:DeleteMessage", queue.name)
+
+    def create(self, new: NewQueue) -> str:
+        name = self.gateway.create(new)
+        self._changed()
+        cache.delete(f"{self.key}:pace")
+        self._log(
+            f"created the queue {name}",
+            "Strict order (FIFO)" if name.endswith(".fifo") else "Any order",
+            "sqs:CreateQueue",
+            name,
+        )
+        return name
+
+    def empty(self, queue: Queue):
+        self.gateway.empty(queue)
+        self._changed()
+        self._log(
+            f"emptied {queue.name}",
+            f"About {insights.plural(queue.waiting, 'message')} deleted",
+            "sqs:PurgeQueue",
+            queue.name,
+        )
+
+    def delete(self, queue: Queue):
+        self.gateway.delete(queue)
+        self._changed()
+        self._log(f"deleted the queue {queue.name}", "And everything in it", "sqs:DeleteQueue", queue.name)
 
 
 def same_action(event: insights.Event, own: insights.Event) -> bool:

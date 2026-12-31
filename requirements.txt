@@ -1,3 +1,6 @@
 django>=6.1.4,<6.2
 boto3>=1.45.11,<2
+cryptography>=51.0.1,<52
+gunicorn>=27.0.1,<28
 python-dotenv>=1.2.5,<2
+whitenoise>=6.12,<7

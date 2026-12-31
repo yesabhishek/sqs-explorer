@@ -1,14 +1,36 @@
 [project]
 name = "sqs-explorer"
-version = "0.1.0"
-description = "Django app for visualizing AWS SQS queues"
+version = "2.0.0"
+description = "A friendly command center for AWS SQS: see what is moving, what is stuck, and why"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "django>=6.1.4,<6.2",
     "boto3>=1.45.11,<2",
+    "cryptography>=51.0.1,<52",
+    "gunicorn>=27.0.1,<28",
     "python-dotenv>=1.2.5,<2",
+    "whitenoise>=6.12,<7",
 ]
 
-[project.scripts]
-sqs-explorer = "manage:main"
+[dependency-groups]
+dev = [
+    "moto[server]>=5.2.7,<6",
+    "pytest>=9.2,<10",
+    "pytest-django>=4.14,<5",
+    "ruff>=0.17.8,<0.18",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "sqs_explorer.settings"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

@@ -302,7 +302,86 @@ def explain(lane: Lane, series: Series | None, changes: list[Change], now: datet
 # Activity ------------------------------------------------------------------------------
 
 
+@dataclass
+class Event:
+    """One line of the activity log."""
+
+    at: datetime
+    what: str
+    more: str
+    source: str
+    detail: str
+    raw: str
+    problem: bool = False
+    queue: str = ""
+
+    @property
+    def is_change(self) -> bool:
+        return self.source in (HISTORY, YOU)
+
+    @property
+    def key(self) -> str:
+        """The same for the same event every time, so the page can keep its place."""
+        return hashlib.md5(f"{self.at.isoformat()}{self.what}".encode(), usedforsecurity=False).hexdigest()[:12]
+
+
 MEASURED, HISTORY, YOU, RECORDED = "Measured by AWS", "Account history", "You", "Message log"
+
+# CloudTrail's names for things, as sentences.
+CHANGE_WORDS = {
+    "CreateQueue": "created the queue {}",
+    "DeleteQueue": "deleted the queue {}",
+    "SetQueueAttributes": "changed the settings of {}",
+    "PurgeQueue": "emptied {}",
+    "StartMessageMoveTask": "retried the failed messages in {}",
+    "UpdateFunctionCode": "deployed new code to {}",
+    "UpdateFunctionConfiguration": "changed the settings of {}",
+    "PutFunctionConcurrency": "changed how many copies of {} can run",
+    "DeleteFunctionConcurrency": "removed the limit on copies of {}",
+    "CreateEventSourceMapping": "connected {} to a queue",
+    "UpdateEventSourceMapping": "changed how {} reads its queue",
+    "DeleteEventSourceMapping": "disconnected {} from a queue",
+}
+
+
+def change_events(changes: list[Change], readers: dict[str, list[str]]) -> list[Event]:
+    """`readers` maps a function name to the queues it reads. Other functions are left out."""
+    events = []
+    for change in changes:
+        queues = list(change.queues) or readers.get(change.target, [])
+        if not queues:
+            continue
+        what = f"{change.who} {CHANGE_WORDS.get(change.event, 'changed {}').format(change.target)}"
+        related = f"Affects {join(queues)}" if change.target not in queues else ""
+        detail = change.detail[:1].upper() + change.detail[1:]
+        events.append(
+            Event(
+                at=change.at,
+                what=what,
+                more=detail or related or "Changed in AWS",
+                source=HISTORY,
+                detail=related + "." if related else "Recorded by CloudTrail in your AWS account.",
+                raw=f"CloudTrail: {change.event}",
+                queue=" ".join(queues),
+            )
+        )
+    return events
+
+
+def transfer_events(transfers: list[Transfer]) -> list[Event]:
+    words = {"SendMessage": "sent to", "ReceiveMessage": "read from", "DeleteMessage": "finished a message in"}
+    return [
+        Event(
+            at=item.at,
+            what=f"{item.who} {words.get(item.event, 'used')} {item.queue}",
+            more=f"Message {item.message_id}" if item.message_id else "One request",
+            source=RECORDED,
+            detail="Recorded by CloudTrail data events, which are turned on in your account.",
+            raw=f"CloudTrail: {item.event}",
+            queue=item.queue,
+        )
+        for item in transfers
+    ]
 
 
 # Chart ---------------------------------------------------------------------------------

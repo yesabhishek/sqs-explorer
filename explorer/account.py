@@ -68,8 +68,39 @@ class Account:
 
     # Remembering -----------------------------------------------------------------------
 
+    def _recall[T](self, name: str, seconds: int, fetch: Callable[[], T]) -> T:
+        if self.demo:
+            return fetch()
+        key = f"{self.key}:{name}"
+        found = cache.get(key)
+        if found is None:
+            found = fetch()
+            cache.set(key, found, seconds)
+        return found
+
+    def ready(self, *names: str) -> bool:
+        """Whether a page can be drawn without waiting for AWS."""
+        return self.demo or all(cache.get(f"{self.key}:{name}") is not None for name in names)
+
+    def _changed(self):
+        cache.delete(f"{self.key}:queues")
+
 
     # Reading ---------------------------------------------------------------------------
+
+    def queues(self) -> list[Queue]:
+        return self._recall("queues", QUEUES_FOR, self.gateway.queues)[0]
+
+    def total(self) -> int:
+        return self._recall("queues", QUEUES_FOR, self.gateway.queues)[1]
+
+
+    def queue(self, name: str) -> Queue:
+        return self.gateway.queue(name)
+
+    def sources(self, queue: Queue) -> list[Queue]:
+        """The queues that set their failures aside in this one."""
+        return [other for other in self.queues() if other.dlq_arn == queue.arn]
 
 
     # Changing --------------------------------------------------------------------------

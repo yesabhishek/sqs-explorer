@@ -5,7 +5,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/Python-3.12+-blue.svg" alt="Python 3.12+">
-  <img src="https://img.shields.io/badge/Django-6.0+-green.svg" alt="Django 6.0+">
+  <img src="https://img.shields.io/badge/Django-6.1+-green.svg" alt="Django 6.1+">
   <img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License">
   <img src="https://img.shields.io/badge/AWS-SQS-orange.svg" alt="AWS SQS">
 </p>
@@ -150,13 +150,13 @@ sqs-explorer/
 
 ```dockerfile
 # Dockerfile
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 
 # Install dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt gunicorn
+RUN pip install --no-cache-dir -r requirements.txt "gunicorn>=27.0.1,<28"
 
 # Copy application
 COPY . .

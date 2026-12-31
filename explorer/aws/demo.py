@@ -112,6 +112,70 @@ class DemoGateway:
             raise AwsError("That queue no longer exists.", code="QueueDoesNotExist")
         return self._now(self.state.queues[name])
 
+    def series(self, wanted: dict[str, Metrics], *, hours: int, minutes: int) -> Partial[dict[str, Series]]:
+        end = datetime.now(UTC).replace(second=0, microsecond=0)
+        end -= timedelta(minutes=end.minute % minutes)
+        count = hours * 60 // minutes
+        times = [end - timedelta(minutes=minutes * (count - i)) for i in range(count)]
+        result = {}
+        for name in wanted:
+            series = result[name] = Series.blank(times, minutes)
+            pace, age = PACE.get(name, (0, 0)) if name in self.state.queues else (0, 0)
+            for i, time in enumerate(times):
+                beat = time.timestamp() / 60
+                series.sent[i] = round(pace * minutes * (1 + math.sin(beat * 1.7) * 0.05))
+                done = 12 if name == "image-resize" and time >= self.state.slowed else pace
+                series.deleted[i] = round(done * minutes * (1 + math.sin(beat * 1.3 + 2) * 0.05))
+                series.oldest[i] = age or None
+                series.waiting[i] = self._failed_at(name, time)
+                if name == "image-resize":
+                    late = (time - self.state.slowed).total_seconds()
+                    series.oldest[i] = max(30.0, late * 0.7)
+        return Partial(result)
+
+    def _failed_at(self, name: str, time: datetime) -> float:
+        if name == "image-resize-failed":
+            share = (time - self.state.slowed) / (SLOW_FOR - timedelta(minutes=12))
+            return round(17 * min(1.0, max(0.0, share)))
+        if name == "orders-failed":
+            return 3 if time >= self.state.started - timedelta(hours=3) else 0
+        return 0
+
+    def links(self, queues: list[Queue]) -> Partial[dict[str, Links]]:
+        return Partial({queue.name: LINKS.get(queue.name, Links()) for queue in queues})
+
+    def changes(self) -> Partial[list[Change]]:
+        start = self.state.started
+        return Partial(
+            [
+                Change(
+                    at=self.state.slowed - timedelta(seconds=40),
+                    who="dana",
+                    event="UpdateEventSourceMapping",
+                    target="resize-worker",
+                    queues=("image-resize",),
+                    detail="copies allowed at once: 5",
+                ),
+                Change(
+                    at=start - timedelta(hours=2, minutes=52),
+                    who="dana",
+                    event="SetQueueAttributes",
+                    target="orders",
+                    queues=("orders",),
+                    detail="time to finish a message: 120 seconds",
+                ),
+                Change(
+                    at=start - timedelta(hours=5, minutes=20),
+                    who="deploy-bot",
+                    event="CreateQueue",
+                    target="signups",
+                    queues=("signups",),
+                ),
+            ]
+        )
+
+    def transfers(self) -> Partial[None]:
+        return Partial(None)
 
     # Messages --------------------------------------------------------------------------
 

@@ -37,6 +37,16 @@ def _gateway(key: str, credentials: Credentials) -> AwsGateway:
     return gateway
 
 
+@dataclass
+class Flow:
+    lanes: list[insights.Lane]
+    title: str
+    summary: str
+    total: int
+    shown: int
+    gaps: list[Gap] = field(default_factory=list)
+
+
 class Account:
     def __init__(self, connection: dict):
         self.id: str = connection["id"]
@@ -94,6 +104,46 @@ class Account:
     def total(self) -> int:
         return self._recall("queues", QUEUES_FOR, self.gateway.queues)[1]
 
+    def _pace(self, queues: list[Queue]) -> Partial:
+        """The last hour, minute by minute. AWS charges per measurement, so big accounts
+        refresh less often and failed queues are left out."""
+        aside = insights.dead_letter_names(queues)
+        wanted = {queue.name: ("sent", "deleted", "oldest") for queue in queues if queue.name not in aside}
+        seconds = 60 * (1 + len(wanted) // 50)
+        return self._recall("pace", seconds, lambda: self.gateway.series(wanted, hours=1, minutes=1))
+
+    def _links(self, queues: list[Queue]) -> Partial:
+        return self._recall("links", LINKS_FOR, lambda: self.gateway.links(queues))
+
+    def _transfers(self) -> Partial:
+        return self._recall("transfers", 60, self.gateway.transfers)
+
+    def _changes(self) -> Partial:
+        return self._recall("changes", CHANGES_FOR, self.gateway.changes)
+
+    def flow(self) -> Flow:
+        queues = self.queues()
+        with ThreadPoolExecutor(3) as pool:
+            pace, links = pool.submit(self._pace, queues), pool.submit(self._links, queues)
+            transfers = pool.submit(self._transfers)
+        known = with_apps(links.result().data, transfers.result().data)
+        lanes = insights.build_lanes(queues, pace.result().data, known)
+        title, summary = insights.headline(lanes)
+        # The message log is an extra that most accounts don't have, so its gaps stay on the
+        # activity page.
+        gaps = pace.result().gaps + links.result().gaps
+        return Flow(lanes, title, summary, self.total(), len(queues), gaps)
+
+    def lane(self, name: str) -> tuple[insights.Lane, insights.Explanation, insights.Chart | None] | None:
+        flow = self.flow()
+        lane = next((lane for lane in flow.lanes if lane.name == name), None)
+        if lane is None:
+            return None
+        series = self._pace(self.queues()).data.get(name)
+        changes = self._changes().data if lane.problem else []
+        explanation = insights.explain(lane, series, changes, datetime.now(UTC))
+        return lane, explanation, insights.draw(series, late=lane.problem) if series else None
+
 
     def queue(self, name: str) -> Queue:
         return self.gateway.queue(name)
@@ -104,3 +154,15 @@ class Account:
 
 
     # Changing --------------------------------------------------------------------------
+
+
+def with_apps(links: dict[str, Links], transfers: list[Transfer] | None) -> dict[str, Links]:
+    """Add the apps seen in the message log, for accounts that record it. Without it, AWS
+    has no way to say which app sends to a queue."""
+    known = {name: replace(link, senders=[*link.senders], readers=[*link.readers]) for name, link in links.items()}
+    for item in transfers or []:
+        if item.queue in known:
+            role = known[item.queue].senders if item.event == "SendMessage" else known[item.queue].readers
+            if all(party.name != item.who for party in role):
+                role.append(Party(item.who, "App"))
+    return known

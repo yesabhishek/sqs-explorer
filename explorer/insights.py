@@ -491,3 +491,38 @@ def pace_events(name: str, series: Series) -> list[Event]:
 
 
 # Chart ---------------------------------------------------------------------------------
+
+
+@dataclass
+class Chart:
+    """The last hour of one queue, as SVG paths in a 600 by 170 box."""
+
+    arriving: str
+    finished: str
+    gap: str
+    middle: str
+    points: list[list] = field(default_factory=list)  # [time, arriving, finished], for the tooltip
+
+
+def draw(series: Series, late: bool) -> Chart:
+    keep = len(series.times) - METRIC_LAG
+    times = series.times[:keep]
+    sent = smooth([value / series.minutes for value in series.sent[:keep]])
+    done = smooth([value / series.minutes for value in series.deleted[:keep]])
+    top = max(10.0, *(value * 1.25 for value in sent + done))
+    x = lambda i: round(i * 600 / max(1, keep - 1), 1)  # noqa: E731
+    y = lambda value: round(169 - value / top * 165, 1)  # noqa: E731
+    line = lambda values: "M" + "L".join(f"{x(i)} {y(value)}" for i, value in enumerate(values))  # noqa: E731
+    back = "L".join(f"{x(i)} {y(done[i])}" for i in range(keep - 1, -1, -1))
+    return Chart(
+        arriving=line(sent),
+        finished=line(done),
+        gap=f"{line(sent)}L{back}Z" if late else "",
+        middle=f"{round(top / 2):,} a minute",
+        points=[[time.isoformat(), round(a), round(b)] for time, a, b in zip(times, sent, done, strict=True)],
+    )
+
+
+def smooth(values: list[float]) -> list[float]:
+    """Average neighbours: single minutes jump around and hide the shape."""
+    return [sum(values[max(0, i - 1) : i + 2]) / len(values[max(0, i - 1) : i + 2]) for i in range(len(values))]

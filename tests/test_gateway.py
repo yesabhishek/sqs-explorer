@@ -97,3 +97,28 @@ def test_fifo_round_trip(gateway):
     # Two identical messages: neither may be dropped as a repeat.
     assert gateway.send(queue, "same", copies=2, delay=0, group="a") == 2
     assert gateway.queue("bills.fifo").waiting == 2
+
+
+def test_create_with_failures_set_aside(gateway):
+    gateway.create(NewQueue("jobs", max_receives=3))
+    queue = gateway.queue("jobs")
+    assert (queue.dlq_name, queue.max_receives) == ("jobs-failed", 3)
+    assert gateway.queue("jobs-failed").retention == 1209600
+
+
+def test_delete_message_empty_and_delete_queue(gateway):
+    queue = gateway.queue("orders")
+    gateway.send(queue, "a", copies=2, delay=0, group="")
+    gateway.delete_message(queue, gateway.look(queue, set()).new[0].receipt)
+    assert gateway.queue("orders").waiting == 1
+    gateway.empty(queue)
+    assert gateway.queue("orders").waiting == 0
+    gateway.delete(queue)
+    assert "orders" not in [found.name for found in gateway.queues()[0]]
+
+
+def test_retry_asks_aws_to_return_messages_to_where_they_came_from(gateway):
+    queue, dlq = gateway.queue("orders"), gateway.queue("orders-failed")
+    gateway.sqs = MagicMock()
+    gateway.retry(queue, dlq)
+    gateway.sqs.start_message_move_task.assert_called_once_with(SourceArn=dlq.arn)

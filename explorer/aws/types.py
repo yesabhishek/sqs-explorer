@@ -103,6 +103,29 @@ class Look:
 
 
 @dataclass(frozen=True)
+class Change:
+    """Someone, or something, changed a queue or what reads it."""
+
+    at: datetime
+    who: str
+    event: str  # the CloudTrail event name
+    target: str  # queue or function name
+    queues: tuple[str, ...] = ()
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Transfer:
+    """One send, receive or delete, from CloudTrail data events."""
+
+    at: datetime
+    who: str
+    event: str
+    queue: str
+    message_id: str = ""
+
+
+@dataclass(frozen=True)
 class Gap:
     """Something AWS would not tell us, and why."""
 

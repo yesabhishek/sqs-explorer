@@ -36,6 +36,7 @@ from .types import (
     Transfer,
 )
 
+TRANSFER_WINDOW = timedelta(minutes=15)
 MAX_PAGES = 30
 WORKERS = 10
 CONFIG = Config(
@@ -266,6 +267,37 @@ class AwsGateway:
         gaps = optional(lookup)
         return Partial(sorted(found, key=lambda change: change.at, reverse=True), gaps)
 
+    def transfers(self) -> Partial[list[Transfer] | None]:
+        """Single sends, receives and deletes. None when the account doesn't record them."""
+        found: list[Transfer] = []
+        groups: list[str] = []
+
+        def lookup():
+            with explained("cloudtrail:DescribeTrails"):
+                trails = self._client("cloudtrail").describe_trails()["trailList"]
+            for trail in trails:
+                if arn := trail.get("CloudWatchLogsLogGroupArn"):
+                    groups.append(arn.split(":log-group:")[-1].removesuffix(":*"))
+            if not groups:
+                return
+            pages = self._client("logs").get_paginator("filter_log_events")
+            start = int((datetime.now(UTC) - TRANSFER_WINDOW).timestamp() * 1000)
+            names = " || ".join(
+                f'($.eventName = "{name}*")' for name in ("SendMessage", "ReceiveMessage", "DeleteMessage")
+            )
+            pattern = f'{{ ($.eventSource = "sqs.amazonaws.com") && ({names}) }}'
+            with explained("logs:FilterLogEvents"):
+                results = pages.paginate(
+                    logGroupName=groups[0], startTime=start, filterPattern=pattern, startFromHead=False
+                )
+                # Quiet stretches come back as empty pages, so count pages, not events.
+                for page in islice(results, 10):
+                    found.extend(read_transfer(event["message"]) for event in page["events"])
+
+        gaps = optional(lookup)
+        rows = [transfer for transfer in found if transfer]
+        rows.sort(key=lambda transfer: transfer.at, reverse=True)
+        return Partial(rows or None, gaps)
 
     # Messages --------------------------------------------------------------------------
 
@@ -385,3 +417,21 @@ def change_detail(event: str, asked: dict) -> str:
         found = [f"{key}: {asked[key]}" for key in ("timeout", "memorySize") if key in asked]
         return "; ".join(found)
     return ""
+
+
+def read_transfer(message: str) -> Transfer | None:
+    try:
+        record = json.loads(message)
+        if record.get("errorCode"):
+            return None
+        asked = record.get("requestParameters") or {}
+        answered = record.get("responseElements") or {}
+        return Transfer(
+            at=when(record),
+            who=identity(record),
+            event=record["eventName"].removesuffix("Batch"),
+            queue=last_part(asked.get("queueUrl", "")),
+            message_id=answered.get("messageId", ""),
+        )
+    except (ValueError, KeyError):
+        return None

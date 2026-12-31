@@ -12,6 +12,10 @@ from .conftest import KEYS
 LIVE = {"X-Live": "1"}
 
 
+def text(reply):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", reply.content.decode()))
+
+
 # Getting in ----------------------------------------------------------------------------
 
 
@@ -72,6 +76,37 @@ def test_changes_need_a_csrf_token():
 
 
 # The sample account --------------------------------------------------------------------
+
+
+def test_sample_flow(demo):
+    page = text(demo.get("/"))
+    assert "image-resize is falling behind" in page
+    assert "checkout-api" in page
+    why = text(demo.get("/flow/image-resize/"))
+    assert "dana changed resize-worker" in why
+
+
+@pytest.mark.parametrize("path", ["/", "/queues/", "/queues/orders/", "/activity/"])
+def test_live_part_is_a_fragment(demo, path):
+    assert "<html" in demo.get(path).content.decode()
+    assert "<html" not in demo.get(path, headers=LIVE).content.decode()
+
+
+def test_sample_actions(demo):
+    assert demo.post("/queues/orders/send/", {"body": "hi", "copies": 5}).json()["sent"] == 5
+    assert demo.post("/queues/orders/retry/").json() == {"moved": 3}
+    assert "Try them again" not in demo.get("/queues/orders/").content.decode()
+    demo.post("/new-queue/", {"name": "mine", "order": "fifo", "visibility": 30, "retention": 86400, "set_aside": "on"})
+    assert demo.get("/queues/mine.fifo/").status_code == 200
+    log = text(demo.get("/activity/"))
+    for words in ("You sent 5 messages to orders", "You retried 3 failed messages", "You created the queue mine.fifo"):
+        assert words in log
+
+
+def test_queue_names_that_cannot_exist_are_not_found(demo):
+    assert demo.get("/queues/a%2Fb/").status_code == 404
+    assert demo.get("/queues/gone/").status_code == 404
+    assert "no longer exists" in text(demo.get("/queues/gone/"))
 
 
 # A real account ------------------------------------------------------------------------

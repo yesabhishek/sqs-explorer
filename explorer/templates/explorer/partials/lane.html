@@ -1,0 +1,18 @@
+{% load words %}
+<div class="panel lane-detail">
+{% if chart %}<div class="chart-side">
+<div class="chart-top"><span class="strong">Messages a minute, last hour</span><span class="legend"><span class="key ink">Arriving</span><span class="key blue">Finished</span></span></div>
+<div class="chart" data-points="{% for time, a, b in chart.points %}{{ time }},{{ a }},{{ b }};{% endfor %}">
+<svg role="img" aria-label="{{ lane.name }}: arriving {{ lane.arriving_text }}, finished {{ lane.finished_text }} now" viewBox="0 0 600 170" preserveAspectRatio="none"><path class="grid" d="M0 169H600M0 85H600"/>{% if chart.gap %}<path class="gap" d="{{ chart.gap }}"/>{% endif %}<path class="in" d="{{ chart.arriving }}"/><path class="out" d="{{ chart.finished }}"/></svg>
+<span class="axis">{{ chart.middle }}</span>
+<div class="cross" hidden></div><div class="tip" hidden></div>
+</div>
+<div class="axis-x"><span>1 hour ago</span><span>30 minutes ago</span><span>Now</span></div>
+</div>{% endif %}
+<div class="words-side">
+<div><h3>What we see</h3><p>{{ why.see }}</p></div>
+{% if why.cause %}<div><h3>What changed</h3><p>{{ why.cause.who }} changed {{ why.cause.target }} at <time datetime="{{ why.cause.at.isoformat }}" data-time="clock">{{ why.cause.at|date:"H:i" }} UTC</time>.{% if why.cause.detail %} {{ why.cause.detail|capfirst }}.{% endif %}</p></div>{% endif %}
+<div><h3>What to try</h3><p>{{ why.do }}</p></div>
+<div class="actions"><a class="soft white" href="{% url 'queue' lane.name %}">Open the queue</a><a class="ghost" href="{% url 'activity' %}?q={{ lane.name|urlencode }}">See what changed</a></div>
+</div>
+</div>

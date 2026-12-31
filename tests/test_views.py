@@ -112,4 +112,29 @@ def test_queue_names_that_cannot_exist_are_not_found(demo):
 # A real account ------------------------------------------------------------------------
 
 
+def test_opening_a_queue_never_reads_messages(connected, aws):
+    """The old version received messages on every page view and pushed them into the DLQ."""
+    url = aws.get_queue_url(QueueName="orders")["QueueUrl"]
+    aws.send_message(QueueUrl=url, MessageBody="precious")
+    for _ in range(6):
+        connected.get("/queues/orders/")
+        connected.get("/queues/orders/", headers=LIVE)
+        connected.get("/", headers=LIVE)
+    [message] = aws.receive_message(QueueUrl=url, AttributeNames=["All"])["Messages"]
+    assert message["Attributes"]["ApproximateReceiveCount"] == "1"
+
+
+def test_message_bodies_cannot_run_scripts(connected, aws):
+    url = aws.get_queue_url(QueueName="orders")["QueueUrl"]
+    attack = "\"'><script>alert(1)</script><img src=x onerror=alert(1)>"
+    aws.send_message(QueueUrl=url, MessageBody=attack)
+    aws.send_message(QueueUrl=url, MessageBody=json.dumps({attack: attack}))
+    reply = connected.post("/queues/orders/look/")
+    page = reply.content.decode()
+    assert page.count("data-message=") == 2
+    assert "<script" not in page
+    assert "<img" not in page
+    assert "script-src 'self'" in reply.headers["Content-Security-Policy"]
+
+
 # Plumbing ------------------------------------------------------------------------------

@@ -68,3 +68,32 @@ def test_looking_again_says_when_seen_messages_run_out_of_tries(gateway, aws):
     assert first.last_try == 0
     assert gateway.look(queue, seen).last_try == 0
     assert gateway.look(queue, seen).last_try == 1  # the third of three tries
+
+
+def test_send_many_fills_in_placeholders(gateway):
+    queue = gateway.queue("orders")
+    assert gateway.send(queue, '{"n": {index}}', copies=25, delay=0, group="") == 25
+    bodies = {message.body for message in gateway.look(queue, set()).new}
+    assert len(bodies) == 10
+    assert all(isinstance(json.loads(body)["n"], int) for body in bodies)
+
+
+def test_one_copy_is_sent_exactly_as_typed(gateway):
+    queue = gateway.queue("orders")
+    gateway.send(queue, "keep {index} as is", copies=1, delay=0, group="")
+    assert gateway.look(queue, set()).new[0].body == "keep {index} as is"
+
+
+def test_batches_respect_the_size_limit():
+    big = "x" * 400_000
+    assert [len(batch) for batch in module.batches([big] * 5)] == [2, 2, 1]
+    assert [len(batch) for batch in module.batches(["a"] * 21)] == [10, 10, 1]
+
+
+def test_fifo_round_trip(gateway):
+    gateway.create(NewQueue("bills.fifo"))
+    queue = gateway.queue("bills.fifo")
+    assert queue.fifo
+    # Two identical messages: neither may be dropped as a repeat.
+    assert gateway.send(queue, "same", copies=2, delay=0, group="a") == 2
+    assert gateway.queue("bills.fifo").waiting == 2

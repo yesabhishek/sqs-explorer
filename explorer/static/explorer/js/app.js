@@ -217,3 +217,80 @@ function pickFilter(button) {
   $(".thumb", group).className = `thumb at-${buttons.indexOf(button)}`;
   filter();
 }
+
+// Looking at messages ------------------------------------------------------------------
+
+const seen = new Set();
+
+async function look(button) {
+  const note = $("[data-look-note]");
+  const careful = "careful" in button.dataset || "spent" in button.dataset;
+  if (careful && !(await ask("Look anyway?", "Messages on their last try are set aside as failed after this, and your app won’t get them.", "Look anyway"))) return;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Looking…";
+  const data = new FormData();
+  for (const id of seen) data.append("seen", id);
+  try {
+    const holder = document.createElement("div");
+    holder.innerHTML = await post(button.dataset.look, data);
+    localTimes(holder);
+    const buttons = $$(".message", holder);
+    const empty = $("[data-no-messages]");
+    empty.hidden = buttons.length > 0;
+    empty.textContent = seen.size
+      ? "That’s all we could find. The rest may be with your app right now."
+      : "Nothing to look at. The queue is empty, or your app has the messages right now.";
+    for (const item of buttons) {
+      seen.add(item.dataset.message);
+      $("[data-list]").append(item);
+    }
+    $("[data-details]").append(...$$(".detail", holder));
+    $(".split").hidden = seen.size === 0;
+    motion.enter(buttons);
+    if (buttons.length) showMessage(buttons[0]);
+    const spent = Number($("[data-spent]", holder).dataset.spent);
+    if (spent) {
+      note.classList.add("warn");
+      note.textContent = `${spent === 1 ? "1 of these is" : `${spent} of these are`} on the last try. Looking again would set ${spent === 1 ? "it" : "them"} aside as failed.`;
+    }
+    if (spent) button.dataset.spent = "";
+    button.textContent = spent ? "Look again anyway" : seen.size ? "Look at 10 more" : label;
+    refresh();
+  } catch (error) {
+    say(error.message);
+    button.textContent = label;
+  }
+  button.disabled = false;
+}
+
+function showMessage(button) {
+  for (const other of $$(".message")) other.setAttribute("aria-pressed", other === button);
+  for (const detail of $$(".detail")) detail.hidden = detail.dataset.detail !== button.dataset.message;
+  const detail = document.getElementById(`d-${button.dataset.message}`);
+  motion.rise(detail);
+  // On a phone the message opens below the list, out of sight.
+  if (matchMedia("(max-width: 760px)").matches && document.activeElement === button) detail.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function deleteMessage(button) {
+  if (!(await ask("Delete this message?", "It’s gone for good, and your app won’t get it.", "Delete message"))) return;
+  const data = new FormData();
+  data.append("receipt", button.dataset.receipt);
+  data.append("id", button.dataset.id);
+  button.disabled = true;
+  try {
+    await post(button.dataset.delete, data);
+    const row = document.getElementById(`m-${button.dataset.id}`);
+    const next = row.nextElementSibling ?? row.previousElementSibling;
+    row.remove();
+    document.getElementById(`d-${button.dataset.id}`).remove();
+    if (next) showMessage(next);
+    else $(".split").hidden = true;
+    say("Message deleted.");
+    refresh();
+  } catch (error) {
+    say(error.message);
+    button.disabled = false;
+  }
+}

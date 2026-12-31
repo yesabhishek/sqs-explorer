@@ -407,6 +407,25 @@ class AwsGateway:
 
     # Queues ----------------------------------------------------------------------------
 
+    def create(self, new: NewQueue) -> str:
+        fifo = new.name.endswith(".fifo")
+        shared = {"FifoQueue": "true", "ContentBasedDeduplication": "true"} if fifo else {}
+        attributes = shared | {
+            "VisibilityTimeout": str(new.visibility),
+            "MessageRetentionPeriod": str(new.retention),
+            "DelaySeconds": str(new.delay),
+        }
+        with explained("sqs:CreateQueue"):
+            if new.max_receives:
+                # Keep failures for the full 14 days: their clock started when first sent.
+                kept = shared | {"MessageRetentionPeriod": "1209600"}
+                url = self.sqs.create_queue(QueueName=failed_name(new.name), Attributes=kept)["QueueUrl"]
+                attributes["RedrivePolicy"] = json.dumps(
+                    {"deadLetterTargetArn": self._describe(url).arn, "maxReceiveCount": new.max_receives}
+                )
+            self.sqs.create_queue(QueueName=new.name, Attributes=attributes)
+        return new.name
+
 
 def optional(call: Callable[[], None]) -> list[Gap]:
     """Run something the app can live without, and note what went wrong if it fails."""
@@ -430,6 +449,10 @@ def metric_query(query_id: str, queue: str, metric: str, seconds: int) -> dict:
     dimensions = [{"Name": "QueueName", "Value": queue}]
     source = {"Namespace": "AWS/SQS", "MetricName": name, "Dimensions": dimensions}
     return {"Id": query_id, "MetricStat": {"Metric": source, "Period": seconds, "Stat": stat}, "ReturnData": True}
+
+
+def failed_name(name: str) -> str:
+    return f"{name.removesuffix('.fifo')}-failed{'.fifo' if name.endswith('.fifo') else ''}"
 
 
 def read_message(raw: dict) -> Message:

@@ -15,6 +15,7 @@ BEHIND, STUCK, FAILING, HEALTHY, QUIET, UNKNOWN = "behind", "stuck", "failing", 
 PROBLEMS = (STUCK, BEHIND)
 RATE_WINDOW = 5  # minutes a rate is averaged over
 METRIC_LAG = 2  # CloudWatch's newest minutes are usually still filling up
+CAUSE_WINDOW = timedelta(minutes=15)
 
 UNKNOWN_SENDER = Party("Your apps", "AWS doesn’t say which")
 UNKNOWN_READER = Party("Your apps", "AWS doesn’t say which")
@@ -213,6 +214,89 @@ def headline(lanes: list[Lane]) -> tuple[str, str]:
     if all(lane.status == QUIET for lane in lanes):
         return "All quiet", "No messages have moved in the last few minutes."
     return "Everything is moving", "Every queue is keeping up with what arrives."
+
+
+@dataclass
+class Explanation:
+    see: str
+    do: str
+    cause: Change | None = None
+
+
+def slowdown_start(series: Series) -> datetime | None:
+    """When finishing dropped below arriving and stayed there. None if it was always so."""
+    start = None
+    usable = len(series.times) - (METRIC_LAG if series.minutes == 1 else 0)
+    for i in range(usable - 1, -1, -1):
+        if series.sent[i] and series.deleted[i] >= series.sent[i] * 0.8:
+            return start
+        if series.sent[i]:
+            start = series.times[i]
+    return None
+
+
+def before(series: Series, moment: datetime) -> float:
+    """The usual finishing rate, per minute, up to `moment`."""
+    values = [done for time, done in zip(series.times, series.deleted, strict=True) if time < moment]
+    return sum(values) / (len(values) * series.minutes) if values else 0.0
+
+
+def find_cause(lane: Lane, changes: list[Change], start: datetime) -> Change | None:
+    """The change to this queue or its readers closest before the trouble began."""
+    readers = {party.name for party in lane.readers}
+    for change in sorted(changes, key=lambda change: change.at, reverse=True):
+        related = change.target in readers or lane.name in change.queues
+        # Metrics are stamped at the start of their minute, so allow one after.
+        if related and start - CAUSE_WINDOW <= change.at <= start + timedelta(minutes=1):
+            return change
+    return None
+
+
+def explain(lane: Lane, series: Series | None, changes: list[Change], now: datetime) -> Explanation:
+    reader = lane.reader.name if lane.readers else "Whatever reads this queue"
+    limit = lane.queue.max_receives
+    failed = f" {plural(lane.failed, 'message')} failed {limit} times." if lane.failed and limit else ""
+    retry = "Open the queue to read the failed messages and try them again."
+
+    if series is None:
+        see = f"{plural(lane.queue.waiting, 'message')} waiting and {lane.queue.busy:,} in progress.{failed}"
+        return Explanation(
+            see, retry if lane.failed else "Its speed shows up here once AWS has measured it for a minute or two."
+        )
+
+    if lane.problem:
+        start = slowdown_start(series)
+        cause = find_cause(lane, changes, start) if start else None
+        if lane.status == STUCK:
+            see = f"{reader} hasn’t finished a message in the last few minutes."
+        elif start:
+            ago = duration((now - start).total_seconds())
+            was, now_rate = round(before(series, start)), round(lane.finished or 0)
+            grows = round((lane.arriving or 0) - (lane.finished or 0))
+            see = f"{reader} finished {was:,} a minute until {ago} ago. "
+            see += f"Now it finishes {now_rate:,}, so the line grows by {grows:,} every minute."
+        else:
+            see = f"{reader} has finished less than what arrives for the whole hour."
+        see += failed
+        if cause:
+            who = cause.who
+            do = f"It started right after {who} changed {cause.target}. Ask {who} about it, or undo the change."
+        elif any("turned off" in party.kind for party in lane.readers):
+            do = f"{reader} is turned off for this queue. Turn it back on in the Lambda console."
+        elif lane.readers:
+            do = f"Check the logs of {reader} for errors. If there are none, let it run more copies at once."
+        else:
+            do = "Check that the app reading this queue is running, and look in its logs for errors."
+        return Explanation(see, do, cause)
+
+    if lane.status == QUIET:
+        moved = sum(series.sent) + sum(series.deleted)
+        return Explanation(
+            "Nothing in the last few minutes." if moved else "No messages in the last hour.",
+            "Nothing to do. Send a test message if you want to see it work.",
+        )
+    see = f"{reader} keeps up with everything that arrives.{failed}"
+    return Explanation(see, retry if lane.failed else "Nothing to do. This queue is healthy.")
 
 
 # Activity ------------------------------------------------------------------------------

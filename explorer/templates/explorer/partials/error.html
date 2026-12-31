@@ -1,0 +1,5 @@
+<div class="block-error" role="alert">
+<h1>{% if error.code == "ExpiredToken" or error.code == "ExpiredTokenException" %}Your keys expired{% else %}We couldn’t load this{% endif %}</h1>
+<p class="lead">{{ error.message }}</p>
+<div class="actions"><button class="primary" type="button" data-reload>Try again</button><a class="soft" href="{% url 'connect' %}">Check the connection</a></div>
+</div>

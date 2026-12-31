@@ -1,0 +1,6 @@
+{% extends "explorer/base.html" %}
+{% block title %}{{ name }} · SQS Explorer{% endblock %}
+{% block main %}
+<a class="back" href="{% url 'queues' %}">{% include "explorer/icons/arrow.html" %}All queues</a>
+{% include "explorer/partials/error.html" %}
+{% endblock %}

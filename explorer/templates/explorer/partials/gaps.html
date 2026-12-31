@@ -1,0 +1,5 @@
+{% if gaps %}<section class="notice" aria-label="Missing details">
+<h2>Some of the picture is missing</h2>
+{% for gap in gaps %}{% if gap.denied %}<p>Your AWS user isn’t allowed to use <code>{{ gap.action }}</code>, so {% if "cloudwatch" in gap.action %}we can’t see how fast messages move{% elif "cloudtrail" in gap.action %}we can’t see who changed what{% elif "lambda" in gap.action %}we can’t see which functions read your queues{% else %}we may miss some senders{% endif %}.</p>{% else %}<p><code>{{ gap.action }}</code>: {{ gap.message }}</p>{% endif %}{% endfor %}
+<a class="link" href="{% url 'connect' %}#permissions">Get the policy that allows it</a>
+</section>{% endif %}

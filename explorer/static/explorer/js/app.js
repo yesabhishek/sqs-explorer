@@ -294,3 +294,106 @@ async function deleteMessage(button) {
     button.disabled = false;
   }
 }
+
+// Actions and forms --------------------------------------------------------------------
+
+const after = {
+  retried(answer) {
+    say(`Moving ${answer.moved.toLocaleString("en-US")} message${answer.moved === 1 ? "" : "s"} back. Your app will try ${answer.moved === 1 ? "it" : "them"} again.`);
+    refresh();
+  },
+  sent(answer, form) {
+    const button = $("[data-send]", form);
+    button.classList.add("good");
+    button.textContent = answer.delayed ? "Sent. It waits out the delay first" : `Sent. ${answer.waiting.toLocaleString("en-US")} now waiting`;
+    refresh();
+  },
+  async created(answer, form) {
+    await motion.closeDialog(form.closest("dialog"));
+    location.assign(`/queues/${encodeURIComponent(answer.name)}/`);
+  },
+  async emptied(answer, form) {
+    await motion.closeDialog(form.closest("dialog"));
+    form.reset();
+    say("Emptying the queue. Counts catch up within a minute.");
+    refresh();
+  },
+  deleted() { location.assign("/queues/"); },
+};
+
+async function submit(form) {
+  const button = $('[type="submit"]', form);
+  const error = $(".form-error", form);
+  error.hidden = true;
+  button.disabled = true;
+  try {
+    after[form.dataset.then](await post(form.dataset.action, new FormData(form)), form);
+  } catch (problem) {
+    error.textContent = problem.message;
+    error.hidden = false;
+  }
+  button.disabled = false;
+}
+
+async function press(button) {
+  button.disabled = true;
+  try {
+    after[button.dataset.then](await post(button.dataset.post));
+  } catch (error) {
+    say(error.message);
+  }
+  button.disabled = false;
+}
+
+function checkSend(form) {
+  const body = form.elements.body.value;
+  const copies = Number(form.elements.copies.value) || 1;
+  const hint = $("[data-hint]", form);
+  const button = $("[data-send]", form);
+  let valid = true;
+  try { JSON.parse(body); } catch { valid = false; }
+  hint.textContent = !body.trim() ? "Type something to send." : valid ? "This is valid JSON." : "This isn’t valid JSON. You can still send it as plain text.";
+  hint.classList.toggle("warn", Boolean(body.trim()) && !valid);
+  $("[data-copies-tip]", form).hidden = copies < 2;
+  button.classList.remove("good");
+  button.disabled = !body.trim();
+  button.textContent = copies > 1 ? `Send ${copies.toLocaleString("en-US")} messages` : "Send message";
+}
+
+async function connect(form) {
+  const button = $('[type="submit"]', form);
+  const error = $(".form-error", form);
+  error.hidden = true;
+  button.disabled = true;
+  $("[data-label]", button).textContent = "Checking with AWS";
+  $(".hops", button).hidden = false;
+  try {
+    const { queues } = await post(form.dataset.connect, new FormData(form));
+    const done = $(".done", form);
+    $("span", done).textContent = queues === 1 ? "Connected. See your queue" : queues ? `Connected. See your ${queues.toLocaleString("en-US")} queues` : "Connected. No queues in this region yet";
+    button.hidden = true;
+    done.hidden = false;
+    motion.rise(done);
+    done.focus();
+    for (const input of $$('input[type="password"]', form)) input.value = "";
+  } catch (problem) {
+    error.textContent = problem.message;
+    error.hidden = false;
+  }
+  button.disabled = false;
+  $("[data-label]", button).textContent = "Connect";
+  $(".hops", button).hidden = true;
+}
+
+async function copy(button) {
+  const text = button.dataset.copy ?? document.getElementById(button.dataset.copyFrom).textContent;
+  const label = $("[data-copy-label]", button) ?? button;
+  const before = (label.dataset.before ??= label.textContent);
+  try {
+    await navigator.clipboard.writeText(text);
+    label.textContent = "Copied";
+  } catch {
+    label.textContent = "Couldn’t copy";
+  }
+  setTimeout(() => { label.textContent = before; }, 1600);
+}

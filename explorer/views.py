@@ -196,6 +196,62 @@ def look(request, name):
     return render(request, "explorer/partials/messages.html", context)
 
 
+@action
+def send(request, name):
+    form = SendForm(request.POST)
+    if not form.is_valid():
+        return refuse(first_error(form))
+    account, data = request.account, form.cleaned_data
+    found = account.queue(name)
+    sent = account.send(found, data["body"], copies=data["copies"], delay=data["delay"] or 0, group=data["group"])
+    if sent < data["copies"]:
+        return refuse(f"AWS took {sent:,} of {data['copies']:,} messages. Send the rest again.")
+    waiting = account.queue(name).waiting
+    return JsonResponse({"sent": sent, "waiting": waiting, "delayed": bool(data["delay"])})
+
+
+@action
+def retry(request, name):
+    account = request.account
+    found = account.queue(name)
+    if not found.dlq_name:
+        return refuse("This queue doesn’t set failed messages aside, so there is nothing to retry.")
+    moved = account.retry(found)
+    return JsonResponse({"moved": moved})
+
+
+@action
+def delete_message(request, name):
+    receipt = request.POST.get("receipt", "")
+    if not receipt:
+        return refuse("Look at the messages again, then delete.")
+    account = request.account
+    account.delete_message(account.queue(name), receipt, request.POST.get("id", "")[:100])
+    return JsonResponse({"ok": True})
+
+
+def confirmed(request, name: str) -> bool:
+    return request.POST.get("confirm", "").strip() == name
+
+
+@action
+def empty_queue(request, name):
+    if not confirmed(request, name):
+        return refuse(f"Type {name} to confirm.")
+    account = request.account
+    account.empty(account.queue(name))
+    return JsonResponse({"ok": True})
+
+
+@action
+def delete_queue(request, name):
+    if not confirmed(request, name):
+        return refuse(f"Type {name} to confirm.")
+    account = request.account
+    account.delete(account.queue(name))
+    return JsonResponse({"ok": True})
+
+
 # Activity ------------------------------------------------------------------------------
 
 

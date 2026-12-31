@@ -1,0 +1,26 @@
+{% extends "explorer/base.html" %}
+{% block title %}Queues · SQS Explorer{% endblock %}
+{% block main %}
+<div data-live data-every="10">{% if live %}{% include live %}{% else %}{% include "explorer/partials/skeleton.html" with says="Counting messages" more="This takes a moment the first time." %}{% endif %}</div>
+{% endblock %}
+{% block after %}
+<dialog class="modal" id="new-queue" aria-labelledby="new-title">
+<form data-action="{% url 'new_queue' %}" data-then="created">
+<h2 id="new-title">New queue</h2>
+<label class="field">Name
+<input name="name" placeholder="welcome-emails" maxlength="73" pattern="[A-Za-z0-9_\-]{1,68}(\.fifo)?" title="Letters, numbers, dashes and underscores" autocomplete="off" spellcheck="false" required>
+<span class="help">Letters, numbers, dashes and underscores.</span></label>
+<fieldset><legend>Does order matter?</legend>
+<label class="choice"><input type="radio" name="order" value="standard" checked><span>No, just process them quickly<span class="help">Standard queue. Right for most apps.</span></span></label>
+<label class="choice"><input type="radio" name="order" value="fifo"><span>Yes, first in, first out<span class="help">FIFO queue. We add .fifo to the name.</span></span></label>
+</fieldset>
+<label class="choice"><input type="checkbox" name="set_aside" checked><span>Set failed messages aside<span class="help">After 3 tries they move to a second queue, so they don’t block the rest.</span></span></label>
+<div class="pair">
+<label class="field">Time to finish a message<select name="visibility">{% for value, label in form.fields.visibility.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+<label class="field">Keep messages for<select name="retention">{% for value, label in form.fields.retention.choices %}<option value="{{ value }}"{% if value == 345600 %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+</div>
+<p class="form-error" role="alert" hidden></p>
+<div class="modal-foot"><button class="ghost" type="button" data-close>Cancel</button><button class="primary" type="submit">Create queue</button></div>
+</form>
+</dialog>
+{% endblock %}

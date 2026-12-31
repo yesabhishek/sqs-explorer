@@ -1,0 +1,29 @@
+{% load words %}
+<div class="heading">
+<div><h1>{% if not rows %}No queues here yet{% elif waiting %}<span data-count="{{ waiting }}">{{ waiting|comma }}</span> message{{ waiting|pluralize }} waiting{% else %}Nothing is waiting{% endif %}</h1>
+<p class="lead">{% if not rows %}Create your first one, or switch to another region.{% elif with_failures %}{{ with_failures|counted:"queue" }} {{ with_failures|pluralize:"has,have" }} failed messages you may want to look at.{% else %}No failed messages. All good.{% endif %}</p></div>
+<button class="primary" type="button" data-opens="new-queue">New queue</button>
+</div>
+{% if rows %}
+<div class="tools">
+<label class="search">{% include "explorer/icons/search.html" %}<input type="search" data-search aria-label="Find a queue" placeholder="Find a queue" autocomplete="off" spellcheck="false"></label>
+<div class="segments two" role="group" aria-label="Show"><i class="thumb" aria-hidden="true"></i><button type="button" data-filter="" aria-pressed="true">All queues</button><button type="button" data-filter="failures" aria-pressed="false">Has failures</button></div>
+</div>
+<table class="queues">
+<thead><tr><th scope="col">Queue</th><th scope="col" class="extra">Right now</th><th scope="col">Waiting</th><th scope="col" class="extra">In progress</th><th scope="col">Failed</th></tr></thead>
+<tbody>
+{% for row in rows %}
+<tr class="enter" id="row-{{ row.queue.name }}" data-item data-text="{{ row.queue.name }}" data-kind="{% if row.failed %}failures{% endif %}">
+<th scope="row"><div class="slide"><a href="{% url 'queue' row.queue.name %}">{{ row.queue.name }}</a><span class="small">{% if row.holds_for %}Holds failures from {{ row.holds_for }}{% else %}{{ row.queue.kind }}{% endif %}</span></div></th>
+<td class="extra"><div class="strip" aria-hidden="true">{% for dot in row.queue.waiting|strip %}<i class="{% if row.holds_for %}orange{% else %}ink{% endif %}"></i>{% endfor %}{% for dot in row.queue.busy|strip:5 %}<i class="blue nudge"></i>{% endfor %}{% for dot in row.failed|strip:4 %}<i class="orange"></i>{% endfor %}{% include "explorer/icons/arrow.html" %}</div></td>
+<td class="strong"><span data-count="{{ row.queue.waiting }}">{{ row.queue.waiting|comma }}</span></td>
+<td class="extra {% if row.queue.busy %}busy{% else %}zero{% endif %}">{{ row.queue.busy|comma }}</td>
+<td class="{% if row.failed %}bad{% else %}zero{% endif %}">{{ row.failed|comma }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<p class="nothing" data-nothing hidden>No queue matches that. Try a shorter name.</p>
+<div class="foot legend"><span class="key dot-ink">Waiting to be picked up</span><span class="key dot-blue">Being worked on by your app</span><span class="key dot-orange">Failed too many times</span><span class="end" data-updated>Updated just now</span></div>
+{% if rows|length < total %}<p class="foot">Showing {{ rows|length|comma }} of {{ total|comma }} queues. Raise <code>MAX_QUEUES</code> to load more.</p>{% endif %}
+{% endif %}
